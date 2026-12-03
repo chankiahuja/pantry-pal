@@ -86,7 +86,7 @@ export default function ComparePrices() {
     refetch: refetchLocation,
   } = useGetPriceLocation({
     query: {
-      enabled: live && hasListId && Boolean(list),
+      enabled: live,
       queryKey: getGetPriceLocationQueryKey(),
     },
   });
@@ -94,12 +94,7 @@ export default function ComparePrices() {
   const backLabel = list ? `Back to ${list.name}` : "Back to Shopping Lists";
   const savedLocation = Boolean(location?.countryCode && location?.postalCode);
   const promptOpen =
-    live &&
-    hasListId &&
-    Boolean(list) &&
-    !locationLoading &&
-    !locationErrorLoading &&
-    !savedLocation;
+    live && !locationLoading && !locationErrorLoading && !savedLocation;
 
   const openLocationEditor = () => {
     setPostalCode(location?.postalCode ?? "");
@@ -109,8 +104,10 @@ export default function ComparePrices() {
 
   const cancelLocation = () => {
     setEditingLocation(false);
-    if (!savedLocation && hasListId) {
-      navigate(`/compare-prices?listId=${listId}`);
+    if (!savedLocation) {
+      navigate(
+        hasListId ? `/compare-prices?listId=${listId}` : "/compare-prices",
+      );
     }
   };
 
@@ -125,10 +122,16 @@ export default function ComparePrices() {
       await updateLocation.mutateAsync({
         data: { countryCode: "IN", postalCode: normalized },
       });
-      await queryClient.invalidateQueries({ queryKey: getGetPriceLocationQueryKey() });
+      await queryClient.invalidateQueries({
+        queryKey: getGetPriceLocationQueryKey(),
+      });
       setEditingLocation(false);
     } catch (error) {
-      setLocationError(error instanceof Error ? error.message : "Could not save your PIN code. Please try again.");
+      setLocationError(
+        error instanceof Error
+          ? error.message
+          : "Could not save your PIN code. Please try again.",
+      );
     }
   };
 
@@ -149,7 +152,7 @@ export default function ComparePrices() {
               <DialogDescription>
                 {locationErrorLoading
                   ? "Check your connection and try loading the saved location again."
-                  : "Prices and product availability depend on your delivery location. Enter your PIN code to see relevant results."}
+                  : "Prices and product availability depend on your delivery location. Enter your 6-digit Indian PIN code to see relevant results."}
               </DialogDescription>
             </DialogHeader>
             {locationErrorLoading ? (
@@ -157,13 +160,15 @@ export default function ComparePrices() {
                 <Button variant="ghost" onClick={cancelLocation}>
                   Cancel
                 </Button>
-                <Button onClick={() => void refetchLocation()}>Try again</Button>
+                <Button onClick={() => void refetchLocation()}>
+                  Try again
+                </Button>
               </DialogFooter>
             ) : (
               <>
                 <div className="space-y-2">
                   <label className="text-sm font-medium" htmlFor="price-pin">
-                    6-digit PIN code
+                    6-digit Indian PIN code
                   </label>
                   <Input
                     id="price-pin"

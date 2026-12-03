@@ -27,6 +27,7 @@ class PriceLocationResponseContractTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper objectMapper;
     @Autowired PantryRepository repository;
+    @Autowired AccountDeletionService accountDeletionService;
 
     @Test
     void priceLocationIsExactPersistentAndAccountScoped() throws Exception {
@@ -43,7 +44,7 @@ class PriceLocationResponseContractTest {
 
         JsonNode saved = body(mvc.perform(patch("/api/price-location").principal(alicePrincipal)
                 .contentType("application/json")
-                .content("{\"countryCode\":\"IN\",\"postalCode\":\"134109\"}"))
+                .content("{\"countryCode\":\" in \",\"postalCode\":\" 134109 \"}"))
             .andExpect(status().isOk()).andReturn());
         assertFields(saved, "countryCode", "postalCode");
         assertThat(saved.get("countryCode").asText()).isEqualTo("IN");
@@ -84,6 +85,26 @@ class PriceLocationResponseContractTest {
             .hasMessageContaining("postalCode is not valid for IN");
         assertThatThrownBy(() -> PantryService.validatePriceLocation("XX", "12345"))
             .hasMessageContaining("Unsupported country code");
+    }
+
+    @Test
+    void deletingAccountCascadesSavedPriceLocation() throws Exception {
+        long owner = account("price-location-cascade");
+        var principal = new TestingAuthenticationToken(Long.toString(owner), null);
+        mvc.perform(patch("/api/price-location").principal(principal)
+                .contentType("application/json")
+                .content("{\"countryCode\":\"IN\",\"postalCode\":\"134109\"}"))
+            .andExpect(status().isOk());
+
+        assertThat(repository.query(
+            "SELECT account_id FROM account_price_locations WHERE account_id=?",
+            owner)).hasSize(1);
+
+        accountDeletionService.delete(owner);
+
+        assertThat(repository.query(
+            "SELECT account_id FROM account_price_locations WHERE account_id=?",
+            owner)).isEmpty();
     }
 
     private long account(String prefix) {

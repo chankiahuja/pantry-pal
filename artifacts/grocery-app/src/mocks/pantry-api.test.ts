@@ -148,6 +148,15 @@ test("browser demo price location persists and validates Indian PIN codes", asyn
   });
   assert.equal(invalid.status, 400);
   assert.equal((await invalid.json()).error, "postalCode is not valid for IN");
+  const invalidIndianPrefix = await api.fetch("/api/price-location", {
+    method: "PATCH",
+    body: JSON.stringify({ countryCode: "IN", postalCode: "034109" }),
+  });
+  assert.equal(invalidIndianPrefix.status, 400);
+  assert.equal(
+    (await invalidIndianPrefix.json()).error,
+    "postalCode is not valid for IN",
+  );
   const savedResponse = await api.fetch("/api/price-location", {
     method: "PATCH",
     body: JSON.stringify({ countryCode: "IN", postalCode: "134109" }),
