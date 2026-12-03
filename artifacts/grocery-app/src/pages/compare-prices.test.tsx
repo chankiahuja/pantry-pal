@@ -78,6 +78,50 @@ function renderCompare(
 }
 
 describe("Compare Prices demo", () => {
+  it("does not request a location when live mode has no selected list", () => {
+    const { queryClient } = renderCompare("/compare-prices?mode=live");
+    assert.equal(screen.queryByText("Where should we check prices?"), null);
+    queryClient.clear();
+  });
+
+  it("prompts for a PIN only in live comparison and continues after save", async () => {
+    const api = new MockPantryApi();
+    const { queryClient } = renderCompare(
+      "/compare-prices?mode=live&listId=20",
+      api,
+    );
+    assert.ok(await screen.findByText("Where should we check prices?"));
+    assert.equal(screen.queryByText("Gurugram · demo location"), null);
+    fireEvent.change(screen.getByLabelText("6-digit PIN code"), {
+      target: { value: "134109" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => {
+      assert.ok(screen.queryByText("Where should we check prices?") === null);
+      assert.ok(screen.getByText("Delivering to 134109"));
+    });
+    fireEvent.click(screen.getByRole("button", {
+      name: "Edit delivery location 134109",
+    }));
+    assert.ok(screen.getByText("Where should we check prices?"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    assert.ok(screen.getByText("Delivering to 134109"));
+    queryClient.clear();
+  });
+
+  it("cancels first-use location entry back to the sample comparison", async () => {
+    const { queryClient } = renderCompare(
+      "/compare-prices?mode=live&listId=20",
+    );
+    assert.ok(await screen.findByText("Where should we check prices?"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      assert.equal(screen.queryByText("Where should we check prices?"), null);
+      assert.ok(screen.getByText("Illustrative prices only."));
+    });
+    queryClient.clear();
+  });
+
   it("shows fixed sample quotes and a route back to Shopping Lists without a list", () => {
     const { queryClient } = renderCompare("/compare-prices");
     assert.ok(

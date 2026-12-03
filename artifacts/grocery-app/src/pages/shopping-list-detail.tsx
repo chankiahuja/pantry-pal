@@ -228,17 +228,16 @@ export default function ShoppingListDetail() {
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back to Lists
           </Button>
-          <Link href={`/compare-prices?listId=${listId}`}>
+          <Link href={`/compare-prices?mode=live&listId=${listId}`}>
             <Button
               variant="outline"
               size="sm"
               className="mb-4"
-              aria-label="Compare prices (sample)"
-              data-testid="button-compare-prices"
+              aria-label="Compare live prices"
+              data-testid="button-compare-live-prices"
             >
               <Tags className="h-4 w-4 mr-2" />
-              Compare prices{" "}
-              <span className="ml-1 text-xs opacity-70">(sample)</span>
+              Compare live prices
             </Button>
           </Link>
           <div className="flex flex-wrap items-center justify-between gap-4">

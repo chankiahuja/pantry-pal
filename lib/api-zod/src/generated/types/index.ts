@@ -32,6 +32,8 @@ export * from './inventoryUndoInput';
 export * from './inventoryUndoResult';
 export * from './inventoryUndoResultStatus';
 export * from './listInventoryItemsParams';
+export * from './priceLocation';
+export * from './priceLocationInput';
 export * from './purchaseResult';
 export * from './shoppingList';
 export * from './shoppingListGenerationInput';

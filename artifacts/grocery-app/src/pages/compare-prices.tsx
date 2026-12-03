@@ -3,18 +3,33 @@ import {
   ArrowRight,
   Info,
   MapPin,
+  Pencil,
   RefreshCw,
   Tags,
 } from "lucide-react";
-import { Link, useSearch } from "wouter";
+import { useState } from "react";
+import { Link, useLocation, useSearch } from "wouter";
 import {
+  getGetPriceLocationQueryKey,
   getGetShoppingListQueryKey,
+  useGetPriceLocation,
   useGetShoppingList,
+  useUpdatePriceLocation,
 } from "@workspace/api-client-react";
 import { Layout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useQueryClient } from "@tanstack/react-query";
 
 type StoreQuote = {
   name: string;
@@ -42,7 +57,15 @@ function formatPrice(price: number) {
 
 export default function ComparePrices() {
   const search = useSearch();
-  const listId = Number(new URLSearchParams(search).get("listId"));
+  const [, navigate] = useLocation();
+  const params = new URLSearchParams(search);
+  const listId = Number(params.get("listId"));
+  const live = params.get("mode") === "live";
+  const [editingLocation, setEditingLocation] = useState(false);
+  const [postalCode, setPostalCode] = useState("");
+  const [locationError, setLocationError] = useState("");
+  const queryClient = useQueryClient();
+  const updateLocation = useUpdatePriceLocation();
   const hasListId = Number.isInteger(listId) && listId > 0;
   const {
     data: list,
@@ -56,11 +79,132 @@ export default function ComparePrices() {
       queryKey: getGetShoppingListQueryKey(hasListId ? listId : 0),
     },
   });
+  const {
+    data: location,
+    isLoading: locationLoading,
+    isError: locationErrorLoading,
+    refetch: refetchLocation,
+  } = useGetPriceLocation({
+    query: {
+      enabled: live && hasListId && Boolean(list),
+      queryKey: getGetPriceLocationQueryKey(),
+    },
+  });
   const backHref = list ? `/shopping-lists/${list.id}` : "/shopping-lists";
   const backLabel = list ? `Back to ${list.name}` : "Back to Shopping Lists";
+  const savedLocation = Boolean(location?.countryCode && location?.postalCode);
+  const promptOpen =
+    live &&
+    hasListId &&
+    Boolean(list) &&
+    !locationLoading &&
+    !locationErrorLoading &&
+    !savedLocation;
+
+  const openLocationEditor = () => {
+    setPostalCode(location?.postalCode ?? "");
+    setLocationError("");
+    setEditingLocation(true);
+  };
+
+  const cancelLocation = () => {
+    setEditingLocation(false);
+    if (!savedLocation && hasListId) {
+      navigate(`/compare-prices?listId=${listId}`);
+    }
+  };
+
+  const saveLocation = async () => {
+    const normalized = postalCode.trim();
+    if (!/^[1-9][0-9]{5}$/.test(normalized)) {
+      setLocationError("Enter a valid 6-digit Indian PIN code.");
+      return;
+    }
+    setLocationError("");
+    try {
+      await updateLocation.mutateAsync({
+        data: { countryCode: "IN", postalCode: normalized },
+      });
+      await queryClient.invalidateQueries({ queryKey: getGetPriceLocationQueryKey() });
+      setEditingLocation(false);
+    } catch (error) {
+      setLocationError(error instanceof Error ? error.message : "Could not save your PIN code. Please try again.");
+    }
+  };
 
   return (
     <Layout>
+      {live && (
+        <Dialog
+          open={promptOpen || editingLocation || locationErrorLoading}
+          onOpenChange={(open) => !open && cancelLocation()}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                {locationErrorLoading
+                  ? "Could not load your location"
+                  : "Where should we check prices?"}
+              </DialogTitle>
+              <DialogDescription>
+                {locationErrorLoading
+                  ? "Check your connection and try loading the saved location again."
+                  : "Prices and product availability depend on your delivery location. Enter your PIN code to see relevant results."}
+              </DialogDescription>
+            </DialogHeader>
+            {locationErrorLoading ? (
+              <DialogFooter>
+                <Button variant="ghost" onClick={cancelLocation}>
+                  Cancel
+                </Button>
+                <Button onClick={() => void refetchLocation()}>Try again</Button>
+              </DialogFooter>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium" htmlFor="price-pin">
+                    6-digit PIN code
+                  </label>
+                  <Input
+                    id="price-pin"
+                    inputMode="numeric"
+                    autoComplete="postal-code"
+                    value={postalCode}
+                    onChange={(event) => {
+                      setPostalCode(
+                        event.target.value.replace(/\D/g, "").slice(0, 6),
+                      );
+                      setLocationError("");
+                    }}
+                    placeholder="Enter 6-digit PIN code"
+                    aria-invalid={Boolean(locationError)}
+                  />
+                  {locationError && (
+                    <p className="text-sm text-destructive" role="alert">
+                      {locationError}
+                    </p>
+                  )}
+                </div>
+                <DialogFooter>
+                  <Button
+                    variant="ghost"
+                    onClick={cancelLocation}
+                    disabled={updateLocation.isPending}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    onClick={() => void saveLocation()}
+                    disabled={updateLocation.isPending}
+                  >
+                    {updateLocation.isPending ? "Saving..." : "Continue"}
+                  </Button>
+                </DialogFooter>
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
       <div className="compare-page space-y-7">
         <div className="flex flex-wrap items-start justify-between gap-5">
           <div>
@@ -149,22 +293,51 @@ export default function ComparePrices() {
         <div className="compare-callout" role="note">
           <Info className="mt-0.5 h-5 w-5 shrink-0" />
           <p>
-            <strong>Illustrative prices only.</strong> These fixed sample quotes
-            are not live retailer prices or quotes for your selected list.
-            Delivery, handling, availability, and member offers are not
-            included.
+            {live ? (
+              <>
+                <strong>Live provider setup is not yet complete.</strong> Your
+                saved location is ready, but this screen does not request or
+                show live retailer prices.
+              </>
+            ) : (
+              <>
+                <strong>Illustrative prices only.</strong> These fixed sample
+                quotes are not live retailer prices or quotes for your selected
+                list. Delivery, handling, availability, and member offers are
+                not included.
+              </>
+            )}
           </p>
         </div>
 
         <div className="compare-section-heading">
           <div>
             <span className="pantry-eyebrow">Side by side</span>
-            <h3>Sample retailer subtotals</h3>
-            <p>Each card uses the same three sample products.</p>
+            <h3>{live ? "Live comparison" : "Sample retailer subtotals"}</h3>
+            <p>
+              {live
+                ? "Location-aware results are not yet connected to a provider."
+                : "Each card uses the same three sample products."}
+            </p>
           </div>
-          <span className="compare-location">
-            <MapPin className="h-4 w-4" /> Gurugram · demo location
-          </span>
+          {live ? (
+            savedLocation && (
+              <button
+                type="button"
+                className="compare-location"
+                onClick={openLocationEditor}
+                aria-label={`Edit delivery location ${location?.postalCode}`}
+              >
+                <MapPin className="h-4 w-4" />
+                <span>Delivering to {location?.postalCode}</span>
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            )
+          ) : (
+            <span className="compare-location">
+              <MapPin className="h-4 w-4" /> Gurugram · demo location
+            </span>
+          )}
         </div>
 
         <div

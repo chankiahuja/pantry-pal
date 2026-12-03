@@ -133,6 +133,37 @@ test("demo suggestions prioritize expiry, retain stock context, and ignore expir
   assert.equal((await (await api.fetch("/api/inventory/stats")).json()).expiringCount, 1);
 });
 
+test("browser demo price location persists and validates Indian PIN codes", async () => {
+  let saved = "";
+  const api = new MockPantryApi(undefined, (state) => {
+    saved = JSON.stringify(state);
+  });
+  assert.deepEqual(await (await api.fetch("/api/price-location")).json(), {
+    countryCode: null,
+    postalCode: null,
+  });
+  const invalid = await api.fetch("/api/price-location", {
+    method: "PATCH",
+    body: JSON.stringify({ countryCode: "IN", postalCode: "12345" }),
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal((await invalid.json()).error, "postalCode is not valid for IN");
+  const savedResponse = await api.fetch("/api/price-location", {
+    method: "PATCH",
+    body: JSON.stringify({ countryCode: "IN", postalCode: "134109" }),
+  });
+  assert.equal(savedResponse.status, 200);
+  assert.deepEqual(await (await api.fetch("/api/price-location")).json(), {
+    countryCode: "IN",
+    postalCode: "134109",
+  });
+  const reloaded = new MockPantryApi(JSON.parse(saved));
+  assert.deepEqual(await (await reloaded.fetch("/api/price-location")).json(), {
+    countryCode: "IN",
+    postalCode: "134109",
+  });
+});
+
 test("browser demo keeps feedback unconfigured rather than reporting a false delivery", async () => {
   const api = new MockPantryApi();
   const config = await (await api.fetch("/api/feedback/config")).json();

@@ -24,6 +24,8 @@ tags:
     description: Shopping list management
   - name: shopping-store
     description: Shopper's preferred WhatsApp store
+  - name: price-location
+    description: Account-scoped location for live price comparisons
 paths:
   /account/deletion-status:
     get:
@@ -109,6 +111,41 @@ paths:
                 $ref: "#/components/schemas/ShoppingStore"
         "400":
           description: Invalid store name or WhatsApp number
+        "401":
+          description: Sign in required
+  /price-location:
+    get:
+      operationId: getPriceLocation
+      tags: [price-location]
+      summary: Get the signed-in account's default live-comparison location
+      responses:
+        "200":
+          description: Saved location; fields are null until configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PriceLocation"
+        "401":
+          description: Sign in required
+    patch:
+      operationId: updatePriceLocation
+      tags: [price-location]
+      summary: Create or replace the signed-in account's live-comparison location
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PriceLocationInput"
+      responses:
+        "200":
+          description: Saved account-scoped comparison location
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PriceLocation"
+        "400":
+          description: Missing, unsupported or malformed country/postal-code combination
         "401":
           description: Sign in required
   /auth/code:
@@ -1065,6 +1102,30 @@ components:
           maxLength: 32
           description: International number or a ten-digit Indian number; formatting punctuation is accepted and the stored value is normalized to E.164.
       required: [storeName, whatsappNumber]
+
+    PriceLocation:
+      type: object
+      properties:
+        countryCode:
+          type: [string, "null"]
+          pattern: '^[A-Z]{2}$'
+        postalCode:
+          type: [string, "null"]
+          maxLength: 32
+      required: [countryCode, postalCode]
+
+    PriceLocationInput:
+      type: object
+      properties:
+        countryCode:
+          type: string
+          pattern: '^[A-Za-z]{2}$'
+          description: ISO 3166-1 alpha-2 country code
+        postalCode:
+          type: string
+          minLength: 1
+          maxLength: 32
+      required: [countryCode, postalCode]
 
     ShoppingList:
       type: object

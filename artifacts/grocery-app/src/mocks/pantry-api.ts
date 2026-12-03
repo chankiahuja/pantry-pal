@@ -36,6 +36,7 @@ type State = {
   inventory: InventoryItem[];
   lists: ShoppingListWithItems[];
   store?: { storeName: string | null; whatsappNumber: string | null };
+  priceLocation?: { countryCode: string | null; postalCode: string | null };
   applied: number[];
   revisions?: Record<number, number>;
   adjustments?: {
@@ -106,6 +107,7 @@ export function seedState(): State {
   return {
     inventory,
     store: { storeName: null, whatsappNumber: null },
+    priceLocation: { countryCode: null, postalCode: null },
     nextId: 100,
     applied: [],
     lists: [
@@ -239,6 +241,34 @@ export class MockPantryApi {
         if (typeof number !== "string") return this.json(number, 400);
         this.state.store = { storeName: body.storeName.trim(), whatsappNumber: number };
         return save(this.state.store);
+      }
+    }
+    if (parts[0] === "price-location") {
+      if (method === "GET") {
+        return this.json(this.state.priceLocation ?? { countryCode: null, postalCode: null });
+      }
+      if (method === "PATCH") {
+        const countryCode =
+          typeof body.countryCode === "string"
+            ? body.countryCode.trim().toUpperCase()
+            : "";
+        const postalCode =
+          typeof body.postalCode === "string" ? body.postalCode.trim() : "";
+        if (!countryCode) return this.json({ error: "countryCode is required" }, 400);
+        if (!postalCode) return this.json({ error: "postalCode is required" }, 400);
+        if (countryCode !== "IN" || !/^[1-9][0-9]{5}$/.test(postalCode)) {
+          return this.json(
+            {
+              error:
+                countryCode !== "IN"
+                  ? "Unsupported country code"
+                  : "postalCode is not valid for IN",
+            },
+            400,
+          );
+        }
+        this.state.priceLocation = { countryCode, postalCode };
+        return save(this.state.priceLocation);
       }
     }
     if (parts[0] === "feedback") {

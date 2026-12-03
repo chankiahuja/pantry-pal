@@ -21,6 +21,7 @@ This is a narrated sequence of real staging screen captures, not a production re
 - **See what needs attention:** view expired, out-of-stock, expiring-soon and low-stock items on the dashboard and in the notification panel.
 - **Plan a shop:** review shortage suggestions, adjust quantities, or create a shopping list yourself. Rename lists and edit item quantities, units and notes.
 - **Complete a purchase:** mark shopping-list items as purchased, then complete the purchase to restock linked inventory items once. Repeating completion does not restock them again, and unlinked items do not automatically create inventory records.
+- **Prepare a price comparison:** save an optional account-scoped delivery PIN from a selected shopping list. Live retailer prices are not connected yet; the sample comparison remains available without a location.
 - **Sign in with email:** use one-time verification codes and server-backed sessions. Inventory and lists are scoped to the signed-in account.
 - **Manage your account:** sign out or delete your account after recent email verification.
 - **Send feedback:** use the contact form when the environment's support mailbox and mail transport are configured.

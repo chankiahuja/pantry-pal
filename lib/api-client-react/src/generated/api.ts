@@ -39,6 +39,8 @@ import type {
   InventoryUndoInput,
   InventoryUndoResult,
   ListInventoryItemsParams,
+  PriceLocation,
+  PriceLocationInput,
   PurchaseResult,
   ShoppingList,
   ShoppingListGenerationInput,
@@ -450,6 +452,154 @@ export const useUpdateShoppingStore = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getUpdateShoppingStoreMutationOptions(options));
+    }
+
+export const getGetPriceLocationUrl = () => {
+
+
+
+
+  return `/api/price-location`
+}
+
+/**
+ * @summary Get the signed-in account's default live-comparison location
+ */
+export const getPriceLocation = async ( options?: Parameters<typeof customFetch>[1]): Promise<PriceLocation> => {
+
+  return customFetch<PriceLocation>(getGetPriceLocationUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPriceLocationQueryKey = () => {
+    return [
+    `/api/price-location`
+    ] as const;
+    }
+
+
+export const getGetPriceLocationQueryOptions = <TData = Awaited<ReturnType<typeof getPriceLocation>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPriceLocation>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPriceLocationQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPriceLocation>>> = ({ signal }) => getPriceLocation({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPriceLocation>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPriceLocationQueryResult = NonNullable<Awaited<ReturnType<typeof getPriceLocation>>>
+export type GetPriceLocationQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get the signed-in account's default live-comparison location
+ */
+
+export function useGetPriceLocation<TData = Awaited<ReturnType<typeof getPriceLocation>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPriceLocation>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPriceLocationQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdatePriceLocationUrl = () => {
+
+
+
+
+  return `/api/price-location`
+}
+
+/**
+ * @summary Create or replace the signed-in account's live-comparison location
+ */
+export const updatePriceLocation = async (priceLocationInput: PriceLocationInput, options?: Parameters<typeof customFetch>[1]): Promise<PriceLocation> => {
+
+  return customFetch<PriceLocation>(getUpdatePriceLocationUrl(),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(priceLocationInput)
+  }
+);}
+
+
+
+
+
+export const getUpdatePriceLocationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePriceLocation>>, TError,{data: BodyType<PriceLocationInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updatePriceLocation>>, TError,{data: BodyType<PriceLocationInput>}, TContext> => {
+
+const mutationKey = ['updatePriceLocation'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePriceLocation>>, {data: BodyType<PriceLocationInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  updatePriceLocation(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdatePriceLocationMutationResult = NonNullable<Awaited<ReturnType<typeof updatePriceLocation>>>
+    export type UpdatePriceLocationMutationBody = BodyType<PriceLocationInput>
+    export type UpdatePriceLocationMutationError = ErrorType<void>
+
+    /**
+ * @summary Create or replace the signed-in account's live-comparison location
+ */
+export const useUpdatePriceLocation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePriceLocation>>, TError,{data: BodyType<PriceLocationInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updatePriceLocation>>,
+        TError,
+        {data: BodyType<PriceLocationInput>},
+        TContext
+      > => {
+      return useMutation(getUpdatePriceLocationMutationOptions(options));
     }
 
 export const getRequestEmailCodeUrl = () => {
