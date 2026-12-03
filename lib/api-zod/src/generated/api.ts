@@ -70,6 +70,44 @@ export const UpdateShoppingStoreResponse = zod.object({
 
 
 /**
+ * @summary Get the signed-in account's default live-comparison location
+ */
+export const getPriceLocationResponseCountryCodeRegExp = new RegExp('^[A-Z]{2}$');
+export const getPriceLocationResponsePostalCodeMax = 32;
+
+
+
+export const GetPriceLocationResponse = zod.object({
+  "countryCode": zod.string().regex(getPriceLocationResponseCountryCodeRegExp).nullable(),
+  "postalCode": zod.string().max(getPriceLocationResponsePostalCodeMax).nullable()
+})
+
+
+/**
+ * @summary Create or replace the signed-in account's live-comparison location
+ */
+export const updatePriceLocationBodyCountryCodeRegExp = new RegExp('^[A-Za-z]{2}$');
+export const updatePriceLocationBodyPostalCodeMax = 32;
+
+
+
+export const UpdatePriceLocationBody = zod.object({
+  "countryCode": zod.string().regex(updatePriceLocationBodyCountryCodeRegExp).describe('ISO 3166-1 alpha-2 country code'),
+  "postalCode": zod.string().min(1).max(updatePriceLocationBodyPostalCodeMax)
+})
+
+export const updatePriceLocationResponseCountryCodeRegExp = new RegExp('^[A-Z]{2}$');
+export const updatePriceLocationResponsePostalCodeMax = 32;
+
+
+
+export const UpdatePriceLocationResponse = zod.object({
+  "countryCode": zod.string().regex(updatePriceLocationResponseCountryCodeRegExp).nullable(),
+  "postalCode": zod.string().max(updatePriceLocationResponsePostalCodeMax).nullable()
+})
+
+
+/**
  * Login requests enqueue delivery and return the same challenge shape whether an account exists or not. Only existing accounts receive login email. SMTP timing and failures do not affect the login response. Signup sends synchronously and may return a delivery error.
  * @summary Request an expiring email code with request limits and resend cooldown
  */

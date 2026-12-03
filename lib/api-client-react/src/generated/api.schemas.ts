@@ -253,6 +253,32 @@ export interface ShoppingStoreInput {
   whatsappNumber: string;
 }
 
+export interface PriceLocation {
+  /**
+     * @nullable
+     * @pattern ^[A-Z]{2}$
+     */
+  countryCode: string | null;
+  /**
+     * @maxLength 32
+     * @nullable
+     */
+  postalCode: string | null;
+}
+
+export interface PriceLocationInput {
+  /**
+     * ISO 3166-1 alpha-2 country code
+     * @pattern ^[A-Za-z]{2}$
+     */
+  countryCode: string;
+  /**
+     * @minLength 1
+     * @maxLength 32
+     */
+  postalCode: string;
+}
+
 export interface ShoppingList {
   id: number;
   name: string;

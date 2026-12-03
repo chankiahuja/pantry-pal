@@ -18,6 +18,8 @@
 
 **Scope boundaries:** This is a single backend service, not a microservice architecture. There is no message broker, durable notification inbox or implemented shared-household authorization. Live retailer pricing and ordering are not implemented.
 
+Accounts can save a country and postal code during the list-driven price-comparison setup. This only prepares the account-scoped location for a future provider; it does not request retailer prices, and the sample comparison remains available without a location.
+
 ## Application overview
 
 ### Request and storage path

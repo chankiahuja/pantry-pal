@@ -62,6 +62,17 @@ class PostgresRuntimeSmokeTest {
                 "email", "postgres-other-" + schema + "@example.test",
                 "display_name", "Other Account"));
 
+            assertThat(service.updatePriceLocation(ownerId, Map.of(
+                "countryCode", " in ",
+                "postalCode", "134109")))
+                .containsEntry("countryCode", "IN")
+                .containsEntry("postalCode", "134109");
+            assertThat(service.updatePriceLocation(otherOwnerId, Map.of(
+                "countryCode", "US",
+                "postalCode", "94043")))
+                .containsEntry("countryCode", "US")
+                .containsEntry("postalCode", "94043");
+
             long alertItemId = PantryService.id(service.saveInventory(ownerId, null, Map.of(
                 "name", "Persistent alert",
                 "category", "Pantry",
@@ -125,12 +136,25 @@ class PostgresRuntimeSmokeTest {
             assertThat(service.list(ids[0], ids[4]).get("items"))
                 .asList()
                 .hasSize(1);
+            assertThat(service.priceLocation(ids[0]))
+                .containsEntry("countryCode", "IN")
+                .containsEntry("postalCode", "134109");
+            assertThat(service.priceLocation(ids[1]))
+                .containsEntry("countryCode", "US")
+                .containsEntry("postalCode", "94043");
             assertThat(service.inventory(Long.valueOf(ids[1]))).isEmpty();
             assertThat(service.lists(ids[1])).isEmpty();
             assertThat(service.suggestions(ids[0]))
                 .extracting(suggestion -> suggestion.get("name"))
                 .contains("Persistent alert");
             context.getBean(AccountDeletionService.class).delete(ids[0]);
+            assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM account_price_locations WHERE account_id=?",
+                Integer.class,
+                ids[0])).isZero();
+            assertThat(service.priceLocation(ids[1]))
+                .containsEntry("countryCode", "US")
+                .containsEntry("postalCode", "94043");
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update("INSERT INTO spring_session (primary_id,session_id,creation_time,last_access_time,max_inactive_interval,expiry_time,principal_name) VALUES (?,?,0,0,600,9999999999999,?)",
                 UUID.randomUUID().toString(), UUID.randomUUID().toString(), Long.toString(ids[0])))
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);

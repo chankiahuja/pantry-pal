@@ -63,7 +63,7 @@ function renderCompare(
   fetchImpl: typeof fetch = api.fetch,
 ) {
   globalThis.fetch = fetchImpl;
-  const location = memoryLocation({ path });
+  const location = memoryLocation({ path, record: true });
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -74,12 +74,224 @@ function renderCompare(
       </Router>
     </QueryClientProvider>,
   );
-  return { api, queryClient };
+  return { api, location, queryClient };
 }
 
 describe("Compare Prices demo", () => {
+  it("loads and displays the saved location in live mode without a list", async () => {
+    const api = new MockPantryApi();
+    api.state.priceLocation = { countryCode: "IN", postalCode: "134109" };
+    let locationRequests = 0;
+    const fetchImpl: typeof fetch = (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://localhost",
+      );
+      if (url.pathname === "/api/price-location") locationRequests++;
+      return api.fetch(input, init);
+    };
+    const { queryClient } = renderCompare(
+      "/compare-prices?mode=live",
+      api,
+      fetchImpl,
+    );
+    assert.ok(await screen.findByText("Delivering to 134109"));
+    assert.equal(locationRequests, 1);
+    assert.equal(screen.queryByText("Where should we check prices?"), null);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Edit delivery location 134109",
+      }),
+    );
+    assert.equal(
+      (screen.getByLabelText("6-digit Indian PIN code") as HTMLInputElement)
+        .value,
+      "134109",
+    );
+    queryClient.clear();
+  });
+
+  it("prompts without a list, validates an Indian PIN, and saves through the API", async () => {
+    const api = new MockPantryApi();
+    let savedLocation: unknown;
+    const fetchImpl: typeof fetch = (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://localhost",
+      );
+      if (url.pathname === "/api/price-location" && init?.method === "PATCH") {
+        savedLocation = JSON.parse(String(init.body));
+      }
+      return api.fetch(input, init);
+    };
+    const { queryClient } = renderCompare(
+      "/compare-prices?mode=live",
+      api,
+      fetchImpl,
+    );
+    assert.ok(await screen.findByText("Where should we check prices?"));
+    assert.equal(screen.queryByText("Gurugram · demo location"), null);
+    const pinInput = screen.getByLabelText("6-digit Indian PIN code");
+    fireEvent.change(pinInput, {
+      target: { value: "012345" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    assert.ok(
+      screen
+        .getByRole("alert")
+        .textContent?.includes("valid 6-digit Indian PIN code"),
+    );
+    fireEvent.change(pinInput, {
+      target: { value: "134109" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => {
+      assert.ok(screen.queryByText("Where should we check prices?") === null);
+      assert.ok(screen.getByText("Delivering to 134109"));
+    });
+    assert.deepEqual(savedLocation, {
+      countryCode: "IN",
+      postalCode: "134109",
+    });
+    queryClient.clear();
+  });
+
+  it("cancels first-use location entry back to the sample comparison", async () => {
+    const { location, queryClient } = renderCompare(
+      "/compare-prices?mode=live",
+    );
+    assert.ok(await screen.findByText("Where should we check prices?"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      assert.equal(screen.queryByText("Where should we check prices?"), null);
+      assert.ok(screen.getByText("Illustrative prices only."));
+    });
+    assert.equal(location.history?.at(-1), "/compare-prices");
+    queryClient.clear();
+  });
+
+  it("cancels first-use setup with a list back to that list's sample comparison", async () => {
+    const { location, queryClient } = renderCompare(
+      "/compare-prices?mode=live&listId=20",
+    );
+    assert.ok(await screen.findByText("Where should we check prices?"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      assert.equal(screen.queryByText("Where should we check prices?"), null);
+      assert.ok(screen.getByText("Illustrative prices only."));
+      assert.ok(
+        screen.getByRole("region", { name: "Items in Weekend groceries" }),
+      );
+    });
+    assert.equal(location.history?.at(-1), "/compare-prices?listId=20");
+    queryClient.clear();
+  });
+
+  it("cancels an edit without changing the saved PIN", async () => {
+    const api = new MockPantryApi();
+    api.state.priceLocation = { countryCode: "IN", postalCode: "134109" };
+    const { queryClient } = renderCompare("/compare-prices?mode=live", api);
+    assert.ok(await screen.findByText("Delivering to 134109"));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Edit delivery location 134109",
+      }),
+    );
+    fireEvent.change(screen.getByLabelText("6-digit Indian PIN code"), {
+      target: { value: "110001" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      assert.equal(screen.queryByText("Where should we check prices?"), null);
+      assert.ok(screen.getByText("Delivering to 134109"));
+    });
+    assert.deepEqual(api.state.priceLocation, {
+      countryCode: "IN",
+      postalCode: "134109",
+    });
+    queryClient.clear();
+  });
+
+  it("offers retry and a cancel path when the location request fails", async () => {
+    const api = new MockPantryApi();
+    let locationRequests = 0;
+    const fetchImpl: typeof fetch = (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://localhost",
+      );
+      if (url.pathname === "/api/price-location" && ++locationRequests === 1) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: "Unavailable" }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return api.fetch(input, init);
+    };
+    const { location, queryClient } = renderCompare(
+      "/compare-prices?mode=live",
+      api,
+      fetchImpl,
+    );
+    assert.ok(await screen.findByText("Could not load your location"));
+    assert.ok(screen.getByRole("button", { name: "Try again" }));
+    assert.ok(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    assert.ok(await screen.findByText("Where should we check prices?"));
+    assert.equal(locationRequests, 2);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      assert.ok(screen.getByText("Illustrative prices only.")),
+    );
+    assert.equal(location.history?.at(-1), "/compare-prices");
+    queryClient.clear();
+  });
+
+  it("can cancel directly from a location loading error", async () => {
+    const api = new MockPantryApi();
+    const fetchImpl: typeof fetch = (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://localhost",
+      );
+      if (url.pathname === "/api/price-location") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: "Unavailable" }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      return api.fetch(input, init);
+    };
+    const { queryClient } = renderCompare(
+      "/compare-prices?mode=live",
+      api,
+      fetchImpl,
+    );
+    assert.ok(await screen.findByText("Could not load your location"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      assert.equal(screen.queryByText("Could not load your location"), null);
+      assert.ok(screen.getByText("Illustrative prices only."));
+    });
+    queryClient.clear();
+  });
+
   it("shows fixed sample quotes and a route back to Shopping Lists without a list", () => {
-    const { queryClient } = renderCompare("/compare-prices");
+    let locationRequests = 0;
+    const api = new MockPantryApi();
+    const fetchImpl: typeof fetch = (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://localhost",
+      );
+      if (url.pathname === "/api/price-location") locationRequests++;
+      return api.fetch(input, init);
+    };
+    const { queryClient } = renderCompare("/compare-prices", api, fetchImpl);
     assert.ok(
       screen
         .getAllByRole("link", { name: "Back to Shopping Lists" })
@@ -94,6 +306,7 @@ describe("Compare Prices demo", () => {
     assert.equal(screen.queryByText("BigBasket"), null);
     assert.ok(screen.getByText("₹762"));
     assert.ok(screen.getByText("Lowest sample subtotal"));
+    assert.equal(locationRequests, 0);
     assert.equal(
       within(
         screen.getByRole("region", { name: "Matched sample items" }),

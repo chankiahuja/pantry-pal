@@ -79,6 +79,72 @@ public class PantryService {
         return shoppingStore(ownerId);
     }
 
+    public Map<String,Object> priceLocation(Long ownerId) {
+        lockOwner(ownerId);
+        if (ownerId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sign in to continue");
+        var rows = repo.query("""
+            SELECT country_code, postal_code
+            FROM account_price_locations
+            WHERE account_id=?
+            """, ownerId);
+        if (rows.isEmpty()) {
+            var empty = new LinkedHashMap<String,Object>();
+            empty.put("countryCode", null);
+            empty.put("postalCode", null);
+            return empty;
+        }
+        return Map.of(
+            "countryCode", rows.get(0).get("countryCode"),
+            "postalCode", rows.get(0).get("postalCode"));
+    }
+
+    public Map<String,Object> updatePriceLocation(Long ownerId, Map<String,Object> body) {
+        lockOwner(ownerId);
+        if (ownerId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sign in to continue");
+        Object countryValue = body.get("countryCode");
+        Object postalValue = body.get("postalCode");
+        if (!(countryValue instanceof String country) || country.trim().isEmpty()) {
+            bad("countryCode is required");
+        }
+        if (!(postalValue instanceof String postal) || postal.trim().isEmpty()) {
+            bad("postalCode is required");
+        }
+        String countryCode = countryValue.toString().trim().toUpperCase(Locale.ROOT);
+        String postalCode = postalValue.toString().trim();
+        validatePriceLocation(countryCode, postalCode);
+        int updated = repo.execute("""
+            UPDATE account_price_locations
+            SET country_code=?, postal_code=?, updated_at=CURRENT_TIMESTAMP
+            WHERE account_id=?
+            """, countryCode, postalCode, ownerId);
+        if (updated == 0) {
+            repo.execute("""
+                INSERT INTO account_price_locations
+                    (account_id, country_code, postal_code)
+                VALUES (?, ?, ?)
+                """, ownerId, countryCode, postalCode);
+        }
+        return priceLocation(ownerId);
+    }
+
+    static void validatePriceLocation(String countryCode, String postalCode) {
+        if (!Set.of("IN", "US", "GB", "CA", "AU", "DE", "FR", "NL").contains(countryCode)) {
+            bad("Unsupported country code");
+        }
+        if (!switch (countryCode) {
+            case "IN" -> postalCode.matches("[1-9][0-9]{5}");
+            case "US" -> postalCode.matches("[0-9]{5}(?:-[0-9]{4})?");
+            case "GB" -> postalCode.toUpperCase(Locale.ROOT).matches("(GIR 0AA|[A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2})");
+            case "CA" -> postalCode.toUpperCase(Locale.ROOT).matches("[A-Z][0-9][A-Z] ?[0-9][A-Z][0-9]");
+            case "AU" -> postalCode.matches("[0-9]{4}");
+            case "DE", "FR" -> postalCode.matches("[0-9]{5}");
+            case "NL" -> postalCode.toUpperCase(Locale.ROOT).matches("[1-9][0-9]{3} ?[A-Z]{2}");
+            default -> false;
+        }) {
+            bad("postalCode is not valid for " + countryCode);
+        }
+    }
+
     private static String requiredStoreText(Object value, String field) {
         if (!(value instanceof String text) || text.trim().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, field + " is required");
