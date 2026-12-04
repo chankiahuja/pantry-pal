@@ -40,6 +40,14 @@ Verified in the published docs:
 - `RewaltoConfig.java`: server-side bearer key and timeout configuration. Allowlist and daily cap are configuration inputs only; a separate service-level guard must enforce them before any paid/credit-consuming call.
 - `RewaltoPriceProviderTest.java`: adapter request, PIN validation and documented error classification tests. The successful-response test intentionally exposes the remaining mapper blocker.
 
+## Existing comparison and basket-split services reviewed
+
+The additional source files `PriceCompareService.java`, `BasketSplitService.java` and `BasketSplitServiceTest.java` were reviewed. Their behavior and the recommended migration boundary are documented in [existing-comparison-services-review.md](./existing-comparison-services-review.md).
+
+Key conclusion: the current `PriceCompareService` is explicitly dummy-data backed (hard-coded catalogue and made-up fees). Keep that behavior isolated as sample/demo mode. Rewalto should feed a provider-neutral verified-offer layer; `PriceCompareService` should compare eligible normalized offers, and `BasketSplitService` should remain downstream and provider-agnostic.
+
+Do not carry the dummy prices/fees into live mode. Normalize pack sizes only when quantity/unit are verified, preserve source PIN and observation freshness, and don't call a partial basket the lowest full-basket option. Delivery fees require a separate verified source; Rewalto listing prices alone do not establish checkout totals.
+
 ## Before enabling a real call
 
 - Verify connected deployment version and account permissions.
