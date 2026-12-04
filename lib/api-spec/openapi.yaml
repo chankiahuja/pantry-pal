@@ -117,7 +117,8 @@ paths:
     get:
       operationId: getPriceLocation
       tags: [price-location]
-      summary: Get the signed-in account's default live-comparison location
+      summary: Get the signed-in account's default comparison location
+      description: Live price comparison currently supports India only and requires an Indian six-digit PIN. A valid PIN does not guarantee Rewalto coverage or retailer availability. This account-scoped location data model may retain broader country support for future or non-live use.
       responses:
         "200":
           description: Saved location; fields are null until configured
@@ -130,7 +131,8 @@ paths:
     patch:
       operationId: updatePriceLocation
       tags: [price-location]
-      summary: Create or replace the signed-in account's live-comparison location
+      summary: Create or replace the signed-in account's default comparison location
+      description: Live price comparison currently supports India only and requires an Indian six-digit PIN. A valid PIN does not guarantee Rewalto coverage or retailer availability. This account-scoped location data model may retain broader country support for future or non-live use.
       requestBody:
         required: true
         content:
@@ -1105,6 +1107,7 @@ components:
 
     PriceLocation:
       type: object
+      description: Account-scoped default location. Current live price comparison supports India only and requires an Indian six-digit PIN; a valid PIN does not guarantee Rewalto coverage or retailer availability.
       properties:
         countryCode:
           type: [string, "null"]
@@ -1116,6 +1119,7 @@ components:
 
     PriceLocationInput:
       type: object
+      description: Account-scoped default location input. Current live price comparison supports India only and requires an Indian six-digit PIN; a valid PIN does not guarantee Rewalto coverage or retailer availability. Other country data may be retained for future or non-live use.
       properties:
         countryCode:
           type: string

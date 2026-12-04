@@ -95,23 +95,19 @@ describe("Compare Prices demo", () => {
       api,
       fetchImpl,
     );
-    assert.ok(await screen.findByText("Delivering to 134109"));
+    assert.ok(await screen.findByText("PIN code: 134109"));
     assert.equal(locationRequests, 1);
-    assert.equal(screen.queryByText("Where should we check prices?"), null);
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Edit delivery location 134109",
-      }),
-    );
+    assert.equal(screen.queryByText("Choose a PIN code"), null);
+    assert.equal(screen.queryByText("₹762"), null);
+    fireEvent.click(screen.getByRole("button", { name: "Change PIN code" }));
     assert.equal(
-      (screen.getByLabelText("6-digit Indian PIN code") as HTMLInputElement)
-        .value,
+      (screen.getByLabelText("PIN code") as HTMLInputElement).value,
       "134109",
     );
     queryClient.clear();
   });
 
-  it("prompts without a list, validates an Indian PIN, and saves through the API", async () => {
+  it("prompts without a list, validates an Indian PIN, and explicitly saves it as default", async () => {
     const api = new MockPantryApi();
     let savedLocation: unknown;
     const fetchImpl: typeof fetch = (input, init) => {
@@ -129,13 +125,15 @@ describe("Compare Prices demo", () => {
       api,
       fetchImpl,
     );
-    assert.ok(await screen.findByText("Where should we check prices?"));
+    assert.ok(await screen.findByText("Choose a PIN code"));
     assert.equal(screen.queryByText("Gurugram · demo location"), null);
-    const pinInput = screen.getByLabelText("6-digit Indian PIN code");
+    const pinInput = screen.getByLabelText("PIN code");
     fireEvent.change(pinInput, {
       target: { value: "012345" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Compare at this PIN code only" }),
+    );
     assert.ok(
       screen
         .getByRole("alert")
@@ -144,10 +142,12 @@ describe("Compare Prices demo", () => {
     fireEvent.change(pinInput, {
       target: { value: "134109" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save as my default PIN code" }),
+    );
     await waitFor(() => {
-      assert.ok(screen.queryByText("Where should we check prices?") === null);
-      assert.ok(screen.getByText("Delivering to 134109"));
+      assert.equal(screen.queryByText("Choose a PIN code"), null);
+      assert.ok(screen.getByText("PIN code: 134109"));
     });
     assert.deepEqual(savedLocation, {
       countryCode: "IN",
@@ -156,14 +156,130 @@ describe("Compare Prices demo", () => {
     queryClient.clear();
   });
 
+  it("uses a temporary PIN without saving it and preserves it when editing is cancelled", async () => {
+    const api = new MockPantryApi();
+    api.state.priceLocation = { countryCode: "IN", postalCode: "134109" };
+    let patchRequests = 0;
+    const fetchImpl: typeof fetch = (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://localhost",
+      );
+      if (url.pathname === "/api/price-location" && init?.method === "PATCH") {
+        patchRequests++;
+      }
+      return api.fetch(input, init);
+    };
+    const { queryClient } = renderCompare(
+      "/compare-prices?mode=live&listId=20",
+      api,
+      fetchImpl,
+    );
+    assert.ok(await screen.findByText("PIN code: 134109"));
+    fireEvent.click(screen.getByRole("button", { name: "Change PIN code" }));
+    fireEvent.change(screen.getByLabelText("PIN code"), {
+      target: { value: "110001" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Compare at this PIN code only" }),
+    );
+    assert.ok(await screen.findByText("PIN code: 110001 (temporary)"));
+    assert.equal(screen.queryByText("₹762"), null);
+    assert.deepEqual(api.state.priceLocation, {
+      countryCode: "IN",
+      postalCode: "134109",
+    });
+    assert.equal(patchRequests, 0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Change PIN code" }));
+    fireEvent.change(screen.getByLabelText("PIN code"), {
+      target: { value: "560001" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      assert.ok(screen.getByText("PIN code: 110001 (temporary)"));
+      assert.equal(screen.queryByText("Change comparison PIN code"), null);
+    });
+    assert.deepEqual(api.state.priceLocation, {
+      countryCode: "IN",
+      postalCode: "134109",
+    });
+    assert.equal(patchRequests, 0);
+    queryClient.clear();
+  });
+
+  it("updates the saved default only through the explicit action", async () => {
+    const api = new MockPantryApi();
+    api.state.priceLocation = { countryCode: "IN", postalCode: "134109" };
+    let savedLocation: unknown;
+    const fetchImpl: typeof fetch = (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://localhost",
+      );
+      if (url.pathname === "/api/price-location" && init?.method === "PATCH") {
+        savedLocation = JSON.parse(String(init.body));
+      }
+      return api.fetch(input, init);
+    };
+    const { queryClient } = renderCompare(
+      "/compare-prices?mode=live",
+      api,
+      fetchImpl,
+    );
+    assert.ok(await screen.findByText("PIN code: 134109"));
+    fireEvent.click(screen.getByRole("button", { name: "Change PIN code" }));
+    fireEvent.change(screen.getByLabelText("PIN code"), {
+      target: { value: "110001" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Update my default PIN code" }),
+    );
+    await waitFor(() => {
+      assert.ok(screen.getByText("PIN code: 110001"));
+      assert.equal(screen.queryByText("PIN code: 110001 (temporary)"), null);
+    });
+    assert.deepEqual(savedLocation, {
+      countryCode: "IN",
+      postalCode: "110001",
+    });
+    assert.deepEqual(api.state.priceLocation, {
+      countryCode: "IN",
+      postalCode: "110001",
+    });
+    queryClient.clear();
+  });
+
+  it("starts a new comparison flow at the saved default after a temporary selection", async () => {
+    const api = new MockPantryApi();
+    api.state.priceLocation = { countryCode: "IN", postalCode: "134109" };
+    const first = renderCompare("/compare-prices?mode=live", api);
+    assert.ok(await screen.findByText("PIN code: 134109"));
+    fireEvent.click(screen.getByRole("button", { name: "Change PIN code" }));
+    fireEvent.change(screen.getByLabelText("PIN code"), {
+      target: { value: "110001" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Compare at this PIN code only" }),
+    );
+    assert.ok(await screen.findByText("PIN code: 110001 (temporary)"));
+    first.queryClient.clear();
+
+    cleanup();
+    const next = renderCompare("/compare-prices?mode=live", api);
+    assert.ok(await screen.findByText("PIN code: 134109"));
+    assert.equal(screen.queryByText("PIN code: 110001 (temporary)"), null);
+    next.queryClient.clear();
+  });
+
   it("cancels first-use location entry back to the sample comparison", async () => {
     const { location, queryClient } = renderCompare(
       "/compare-prices?mode=live",
     );
-    assert.ok(await screen.findByText("Where should we check prices?"));
+    assert.ok(await screen.findByText("Choose a PIN code"));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => {
-      assert.equal(screen.queryByText("Where should we check prices?"), null);
+      assert.equal(screen.queryByText("Choose a PIN code"), null);
       assert.ok(screen.getByText("Illustrative prices only."));
     });
     assert.equal(location.history?.at(-1), "/compare-prices");
@@ -174,10 +290,10 @@ describe("Compare Prices demo", () => {
     const { location, queryClient } = renderCompare(
       "/compare-prices?mode=live&listId=20",
     );
-    assert.ok(await screen.findByText("Where should we check prices?"));
+    assert.ok(await screen.findByText("Choose a PIN code"));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => {
-      assert.equal(screen.queryByText("Where should we check prices?"), null);
+      assert.equal(screen.queryByText("Choose a PIN code"), null);
       assert.ok(screen.getByText("Illustrative prices only."));
       assert.ok(
         screen.getByRole("region", { name: "Items in Weekend groceries" }),
@@ -191,19 +307,15 @@ describe("Compare Prices demo", () => {
     const api = new MockPantryApi();
     api.state.priceLocation = { countryCode: "IN", postalCode: "134109" };
     const { queryClient } = renderCompare("/compare-prices?mode=live", api);
-    assert.ok(await screen.findByText("Delivering to 134109"));
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Edit delivery location 134109",
-      }),
-    );
-    fireEvent.change(screen.getByLabelText("6-digit Indian PIN code"), {
+    assert.ok(await screen.findByText("PIN code: 134109"));
+    fireEvent.click(screen.getByRole("button", { name: "Change PIN code" }));
+    fireEvent.change(screen.getByLabelText("PIN code"), {
       target: { value: "110001" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => {
-      assert.equal(screen.queryByText("Where should we check prices?"), null);
-      assert.ok(screen.getByText("Delivering to 134109"));
+      assert.equal(screen.queryByText("Change comparison PIN code"), null);
+      assert.ok(screen.getByText("PIN code: 134109"));
     });
     assert.deepEqual(api.state.priceLocation, {
       countryCode: "IN",
@@ -239,7 +351,7 @@ describe("Compare Prices demo", () => {
     assert.ok(screen.getByRole("button", { name: "Try again" }));
     assert.ok(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    assert.ok(await screen.findByText("Where should we check prices?"));
+    assert.ok(await screen.findByText("Choose a PIN code"));
     assert.equal(locationRequests, 2);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() =>

@@ -18,7 +18,7 @@
 
 **Scope boundaries:** This is a single backend service, not a microservice architecture. There is no message broker, durable notification inbox or implemented shared-household authorization. Live retailer pricing and ordering are not implemented.
 
-Accounts can save a country and postal code during the list-driven price-comparison setup. This only prepares the account-scoped location for a future provider; it does not request retailer prices, and the sample comparison remains available without a location.
+Live price comparison is currently scoped to India and uses an Indian six-digit PIN code. A syntactically valid PIN does not guarantee Rewalto's verified coverage or actual retailer availability. The comparison UI can select a temporary PIN for the current flow without changing the saved default, or explicitly update the account-scoped default through the existing location API. The same selected shopping list and quantities remain in place. However, no live provider is connected: selecting a PIN does not request or display live prices or availability, and sample quotes are shown only in sample mode. International countries, ZIP codes and postal codes are not supported for live comparison. This limit applies to live comparison only; the underlying account location model may retain country-aware support for future use and other Pantry Pal features are unaffected. Persistent result caching is not implemented and remains gated on provider terms.
 
 ## Application overview
 
