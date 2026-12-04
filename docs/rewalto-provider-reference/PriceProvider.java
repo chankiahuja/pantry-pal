@@ -86,6 +86,9 @@ public interface PriceProvider {
          * bounded, explicitly approved policy.
          */
         public boolean retryable() {
+            if ("never".equalsIgnoreCase(retryAdvice)) return false;
+            if ("after_reset".equalsIgnoreCase(retryAdvice)
+                    || "bounded".equalsIgnoreCase(retryAdvice)) return true;
             return kind == Kind.RATE_LIMITED || kind == Kind.UNAVAILABLE;
         }
     }
