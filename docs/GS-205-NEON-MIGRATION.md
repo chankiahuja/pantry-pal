@@ -14,7 +14,7 @@ Status meanings: **Verified** means inspected or tested locally; **Prepared** me
 | HikariCP | Verified | Production uses Spring Boot/Hikari defaults. Focused runtime tests explicitly verify a 2-connection pool; the migration introduces no tuning. |
 | Render Blueprint | Verified | `DB_URL`, `DB_USER` and `DB_PASSWORD` are protected with `sync: false`; the existing Render database remains the fallback and rollback resource. |
 | Backup and restore commands | Prepared | Safe PowerShell and `pg_dump`/`pg_restore` templates are below. They have not been executed against live Render or Neon. |
-| Source/target integrity queries | Prepared | One `psql` invocation per database emits comparable machine-readable results for base-table row counts, table/view/materialized-view inventory and definitions, full sequence state, constraint definitions, indexes, extensions, Flyway history and representative records. Live execution remains pending. |
+| Source/target integrity queries | Prepared | One `psql` invocation per database emits comparable machine-readable results for base-table row counts, table/view/materialized-view inventory and definitions, ordered column metadata, full sequence state, constraint definitions, indexes, extensions, Flyway history and representative records. Live execution remains pending. |
 | Render cutover | Pending | Requires dashboard access, human approval and explicit Neon credentials. |
 | Neon provisioning and live smoke tests | Pending | Live infrastructure, provider quotas and cold-start behavior cannot be verified from repository access. |
 | Rollback | Prepared | Render fallback and Neon-write reconciliation are documented below; live rollback readiness is pending. |
@@ -56,31 +56,19 @@ Flyway remains enabled with the existing versioned migrations. It validates and 
 ```powershell
 function Read-SecretText([string] $Prompt) {
     $secureValue = Read-Host -Prompt $Prompt -AsSecureString
-    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureValue)
+    $pointer = [IntPtr]::Zero
     try {
+        $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureValue)
         [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
     } finally {
-        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
+        if ($pointer -ne [IntPtr]::Zero) {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
+        }
+        if ($null -ne $secureValue) {
+            $secureValue.Dispose()
+        }
     }
 }
-
-$env:RENDER_DATABASE_URL = Read-Host 'Password-free Render URL (for example postgresql://render_user@render-host:5432/pantrypal?sslmode=require)'
-$env:NEON_DATABASE_URL = Read-Host 'Password-free Neon direct URL (for example postgresql://neon_user@ep-example.us-east-2.aws.neon.tech:5432/pantrypal?sslmode=require)'
-$renderPassword = Read-SecretText 'Render database password (from password manager)'
-$neonPassword = Read-SecretText 'Neon database password (from password manager)'
-
-$renderUri = [Uri] $env:RENDER_DATABASE_URL
-$neonUri = [Uri] $env:NEON_DATABASE_URL
-$renderDatabase = $renderUri.AbsolutePath.TrimStart('/')
-$neonDatabase = $neonUri.AbsolutePath.TrimStart('/')
-$renderUser = [Uri]::UnescapeDataString($renderUri.UserInfo)
-$neonUser = [Uri]::UnescapeDataString($neonUri.UserInfo)
-$renderPort = if ($renderUri.Port -gt 0) { $renderUri.Port } else { 5432 }
-$neonPort = if ($neonUri.Port -gt 0) { $neonUri.Port } else { 5432 }
-$renderEndpoint = '{0}:{1}/{2}' -f $renderUri.Host, $renderPort, $renderDatabase
-$expectedNeonEndpoint = '{0}:{1}/{2}' -f $neonUri.Host, $neonPort, $neonDatabase
-if ($renderEndpoint -eq $expectedNeonEndpoint) { throw 'Render and Neon endpoints must differ' }
-if ($neonUri.Host -notlike '*.neon.tech') { throw 'The target must be the intended Neon direct endpoint' }
 
 function ConvertTo-PgpassField([string] $Value) {
     if ($null -eq $Value) { return '' }
@@ -89,14 +77,28 @@ function ConvertTo-PgpassField([string] $Value) {
 
 function Clear-PantryPalMigrationSecrets {
     $cleanupErrors = [System.Collections.Generic.List[string]]::new()
-    $passFile = $script:PantryPalPassFile
+    $passFile = $null
+    $passFileVariable = Get-Variable -Name PantryPalPassFile -Scope Script -ErrorAction SilentlyContinue
+    if ($null -ne $passFileVariable) { $passFile = $passFileVariable.Value }
     foreach ($variableName in @('RENDER_DATABASE_URL', 'NEON_DATABASE_URL', 'PGPASSFILE')) {
-        try { Remove-Item "Env:$variableName" -ErrorAction Stop } catch { $cleanupErrors.Add("Could not clear $variableName") }
+        if (Test-Path "Env:$variableName") {
+            try { Remove-Item "Env:$variableName" -ErrorAction Stop } catch { $cleanupErrors.Add("Could not clear $variableName") }
+        }
     }
-    if ($passFile) {
+    if (-not [string]::IsNullOrWhiteSpace([string] $passFile) -and
+        (Test-Path -LiteralPath $passFile -PathType Leaf)) {
         try { Remove-Item -LiteralPath $passFile -Force -ErrorAction Stop } catch { $cleanupErrors.Add('Could not remove the temporary password file') }
     }
-    Remove-Variable renderPassword, neonPassword -Scope 1 -ErrorAction SilentlyContinue
+    foreach ($variableName in @(
+        'renderPassword', 'neonPassword', 'renderUrl', 'neonUrl',
+        'renderUri', 'neonUri', 'renderUser', 'neonUser',
+        'renderDatabase', 'neonDatabase', 'renderPort', 'neonPort',
+        'renderEndpoint', 'expectedNeonEndpoint', 'candidate',
+        'candidateUri', 'candidateUser', 'candidates'
+    )) {
+        Remove-Variable -Name $variableName -Scope 1 -ErrorAction SilentlyContinue
+    }
+    Remove-Variable -Name PantryPalPassFile -Scope Script -ErrorAction SilentlyContinue
     if ($cleanupErrors.Count -gt 0) { throw ('Migration cleanup failed: ' + ($cleanupErrors -join '; ')) }
 }
 
@@ -114,6 +116,7 @@ function Initialize-PantryPalMigrationSecrets {
     } catch {
         throw 'Could not create the protected libpq password file; no migration command was run.'
     } finally {
+        $passLines = $null
         Remove-Variable renderPassword, neonPassword -Scope 1 -ErrorAction SilentlyContinue
     }
 }
@@ -379,6 +382,28 @@ FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v', 'm', 'p');
 
+SELECT 'columns|' || COALESCE(jsonb_agg(
+    jsonb_build_object(
+        'schema', table_schema,
+        'table', table_name,
+        'column', column_name,
+        'ordinal_position', ordinal_position,
+        'data_type', data_type,
+        'underlying_type_schema', udt_schema,
+        'underlying_type', udt_name,
+        'domain_schema', domain_schema,
+        'domain_name', domain_name,
+        'nullable', is_nullable,
+        'default_expression', column_default,
+        'identity', is_identity,
+        'identity_generation', identity_generation,
+        'generated', is_generated,
+        'generation_expression', generation_expression
+    )
+    ORDER BY table_schema, table_name, ordinal_position)::text, '[]')
+FROM information_schema.columns
+WHERE table_schema = 'public';
+
 SELECT 'view_definitions|' || COALESCE(jsonb_agg(
     jsonb_build_object('schema', n.nspname, 'name', c.relname,
                        'kind', c.relkind, 'definition', pg_get_viewdef(c.oid, true))
@@ -528,21 +553,37 @@ FROM (SELECT id, account_id, name, quantity, unit, min_threshold
     Assert-PantryPalSequenceSafety -Lines $renderResult -DatabaseLabel 'Render'
     Assert-PantryPalSequenceSafety -Lines $neonResult -DatabaseLabel 'Neon'
 
-    $renderContent = [System.IO.File]::ReadAllText($renderOutput).Trim()
-    $neonContent = [System.IO.File]::ReadAllText($neonOutput).Trim()
-    if ($renderContent -cne $neonContent) {
-        throw 'Restore mismatch: machine-readable verification outputs differ between Render and Neon'
+    $renderLines = [System.IO.File]::ReadAllLines($renderOutput)
+    $neonLines = [System.IO.File]::ReadAllLines($neonOutput)
+    $mismatchedSections = [System.Collections.Generic.List[string]]::new()
+    $lineCount = [Math]::Max($renderLines.Length, $neonLines.Length)
+    for ($index = 0; $index -lt $lineCount; $index++) {
+        $renderLine = if ($index -lt $renderLines.Length) { $renderLines[$index] } else { $null }
+        $neonLine = if ($index -lt $neonLines.Length) { $neonLines[$index] } else { $null }
+        if ($renderLine -cne $neonLine) {
+            $section = 'verification-output'
+            if ($null -ne $renderLine) { $section = ($renderLine -split '\|', 2)[0] }
+            elseif ($null -ne $neonLine) { $section = ($neonLine -split '\|', 2)[0] }
+            if (-not $mismatchedSections.Contains($section)) { $mismatchedSections.Add($section) }
+        }
     }
-    Write-Host 'Automated restore comparisons passed: Flyway, row counts, object/view definitions, sequences, constraints, indexes, extensions and representative records.'
+    if ($mismatchedSections.Count -gt 0) {
+        throw ('Restore mismatch in verification sections: ' + ($mismatchedSections -join ', '))
+    }
+    Write-Host 'Automated restore comparisons passed: Flyway, row counts, object inventory, columns, view definitions, sequences, constraints, indexes, extensions and representative records.'
 }
 ```
 
 The verification uses one `psql` process for each database, running the same SQL batch and collecting all result sections; each process exit code is checked immediately. The separate target confirmation uses one additional `psql` call before restore. The procedure above is an automated comparison, not a promise that every application invariant has been tested. It stops on the first Render/Neon mismatch. Acceptance requires:
 
-- Every `row_counts`, `object_inventory`, `view_definitions`, `sequences`, `constraints`, `indexes`, `extensions`, `representative_*`, and `flyway` comparison to pass with equal machine-readable output.
+- Every `row_counts`, `object_inventory`, `columns`, `view_definitions`, `sequences`, `constraints`, `indexes`, `extensions`, `representative_*`, and `flyway` comparison to pass with equal machine-readable output. The column comparison is keyed and ordered by schema, table, and ordinal position; it checks column name, type and underlying type, domain, nullability, default, identity, and generated-column metadata.
 - `pg_dump` and `pg_restore --list` to both exit successfully.
 - The archive, archive listing, and checksum files to exist and be non-empty.
 - No mismatch to be reconciled or explicitly approved as intentional.
+
+On a mismatch, the script reports only the affected result-section names (for example `columns` or `constraints`), not database URLs, passwords, or row values. Inspect the corresponding protected output files locally to diagnose the difference; do not copy them into Git or an unapproved ticket.
+
+The column query uses identity metadata available in PostgreSQL 10+ and generated-column metadata available in PostgreSQL 12+. Confirm both server versions during source inspection; this query requires PostgreSQL 12 or newer on both sides. The documented staging setup uses PostgreSQL 17. If either server is older, do not run the query unchanged.
 
 The automated representative checks are samples only. Before cutover, the operator should add stable-ID checks for staging records that exercise key workflows. Record the exact IDs and redacted values outside Git, compare those results on both databases, and require matching IDs and business fields.
 
@@ -554,6 +595,52 @@ After both step definitions have been entered, run this wrapper from the same fr
 
 ```powershell
 try {
+    if (-not (Test-Path -LiteralPath 'C:\secure' -PathType Container)) {
+        throw 'Create the protected C:\secure directory before running this procedure'
+    }
+
+    $renderUrl = Read-Host 'Password-free Render URL (for example postgresql://render_user@render-host:5432/pantrypal?sslmode=require)'
+    $neonUrl = Read-Host 'Password-free Neon direct URL (for example postgresql://neon_user@ep-example.us-east-2.aws.neon.tech:5432/pantrypal?sslmode=require)'
+    try {
+        $renderUri = [Uri] $renderUrl
+        $neonUri = [Uri] $neonUrl
+        $renderDatabase = $renderUri.AbsolutePath.TrimStart('/')
+        $neonDatabase = $neonUri.AbsolutePath.TrimStart('/')
+        $renderUser = [Uri]::UnescapeDataString($renderUri.UserInfo)
+        $neonUser = [Uri]::UnescapeDataString($neonUri.UserInfo)
+        $renderPort = if ($renderUri.Port -gt 0) { $renderUri.Port } else { 5432 }
+        $neonPort = if ($neonUri.Port -gt 0) { $neonUri.Port } else { 5432 }
+    } catch {
+        throw 'A database URL or its fields are invalid; no migration command was run'
+    }
+    $candidates = @(
+        @{ Uri = $renderUri; User = $renderUser },
+        @{ Uri = $neonUri; User = $neonUser }
+    )
+    foreach ($candidate in $candidates) {
+        $candidateUri = $candidate.Uri
+        $candidateUser = $candidate.User
+        if (-not $candidateUri.IsAbsoluteUri -or
+            $candidateUri.Scheme -notmatch '^(postgres|postgresql)$' -or
+            [string]::IsNullOrWhiteSpace($candidateUri.Host) -or
+            [string]::IsNullOrWhiteSpace($candidateUri.AbsolutePath.Trim('/')) -or
+            [string]::IsNullOrWhiteSpace($candidateUser) -or
+            $candidateUser.Contains(':') -or
+            [regex]::IsMatch($candidateUri.Query, '(?:^|[&?])password=', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+            throw 'Both URLs must be password-free PostgreSQL URIs with usernames and database names'
+        }
+    }
+
+    $renderEndpoint = '{0}:{1}/{2}' -f $renderUri.Host, $renderPort, $renderDatabase
+    $expectedNeonEndpoint = '{0}:{1}/{2}' -f $neonUri.Host, $neonPort, $neonDatabase
+    if ($renderEndpoint -eq $expectedNeonEndpoint) { throw 'Render and Neon endpoints must differ' }
+    if ($neonUri.Host -notlike '*.neon.tech') { throw 'The target must be the intended Neon direct endpoint' }
+
+    $env:RENDER_DATABASE_URL = $renderUri.AbsoluteUri
+    $env:NEON_DATABASE_URL = $neonUri.AbsoluteUri
+    $renderPassword = Read-SecretText 'Render database password (from password manager)'
+    $neonPassword = Read-SecretText 'Neon database password (from password manager)'
+
     Initialize-PantryPalMigrationSecrets
     & $backupStep
     Write-Host 'Archive listing created at C:\secure\pantrypal-staging.contents.txt'
