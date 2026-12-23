@@ -106,6 +106,77 @@ class ReminderPreferencesResponseContractTest {
     }
 
     @Test
+    void rejectsInvalidScalarTypesWithoutModifyingPreferences() throws Exception {
+        long account = account("reminder-invalid-scalars");
+        var principal = new TestingAuthenticationToken(Long.toString(account), null);
+        JsonNode before = body(mvc.perform(get("/api/reminder-preferences").principal(principal))
+            .andExpect(status().isOk()).andReturn());
+
+        for (String invalid : new String[]{
+            "{\"expiryLeadTimeDays\":1.9}",
+            "{\"emailEnabled\":\"true\"}",
+            "{\"emailEnabled\":1}",
+            "{\"lowStockEnabled\":\"false\"}",
+            "{\"expiryEnabled\":0}"
+        }) {
+            mvc.perform(patch("/api/reminder-preferences").principal(principal)
+                    .contentType("application/json")
+                    .content(invalid))
+                .andExpect(status().isBadRequest());
+            JsonNode after = body(mvc.perform(get("/api/reminder-preferences").principal(principal))
+                .andExpect(status().isOk()).andReturn());
+            assertThat(after).isEqualTo(before);
+        }
+
+        mvc.perform(patch("/api/reminder-preferences").principal(principal)
+                .contentType("application/json")
+                .content("{\"expiryLeadTimeDays\":7,\"emailEnabled\":false,\"lowStockEnabled\":true,\"expiryEnabled\":true}"))
+            .andExpect(status().isOk());
+    }
+
+    @Test
+    void validatesMergedEmailCategoryCombinations() throws Exception {
+        long account = account("reminder-category-combinations");
+        var principal = new TestingAuthenticationToken(Long.toString(account), null);
+
+        mvc.perform(patch("/api/reminder-preferences").principal(principal)
+                .contentType("application/json")
+                .content("{\"emailEnabled\":true}"))
+            .andExpect(status().isOk());
+
+        mvc.perform(patch("/api/reminder-preferences").principal(principal)
+                .contentType("application/json")
+                .content("{\"lowStockEnabled\":false}"))
+            .andExpect(status().isOk());
+        mvc.perform(patch("/api/reminder-preferences").principal(principal)
+                .contentType("application/json")
+                .content("{\"expiryEnabled\":false}"))
+            .andExpect(status().isBadRequest());
+
+        JsonNode persisted = body(mvc.perform(get("/api/reminder-preferences").principal(principal))
+            .andExpect(status().isOk()).andReturn());
+        assertThat(persisted.get("emailEnabled").asBoolean()).isTrue();
+        assertThat(persisted.get("lowStockEnabled").asBoolean()).isFalse();
+        assertThat(persisted.get("expiryEnabled").asBoolean()).isTrue();
+
+        mvc.perform(patch("/api/reminder-preferences").principal(principal)
+                .contentType("application/json")
+                .content("{\"emailEnabled\":false,\"lowStockEnabled\":false,\"expiryEnabled\":false}"))
+            .andExpect(status().isOk());
+
+        JsonNode disabled = body(mvc.perform(get("/api/reminder-preferences").principal(principal))
+            .andExpect(status().isOk()).andReturn());
+        assertThat(disabled.get("emailEnabled").asBoolean()).isFalse();
+        assertThat(disabled.get("lowStockEnabled").asBoolean()).isFalse();
+        assertThat(disabled.get("expiryEnabled").asBoolean()).isFalse();
+
+        mvc.perform(patch("/api/reminder-preferences").principal(principal)
+                .contentType("application/json")
+                .content("{\"expiryEnabled\":true,\"emailEnabled\":true}"))
+            .andExpect(status().isOk());
+    }
+
+    @Test
     void authenticatedAliceCannotModifyBobPreferences() throws Exception {
         long alice = account("reminder-isolation-alice");
         long bob = account("reminder-isolation-bob");

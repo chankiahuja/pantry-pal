@@ -8,6 +8,9 @@
 import type { ReminderPreferencesInputCadence } from './reminderPreferencesInputCadence';
 import type { ReminderPreferencesInputExpiryLeadTimeDays } from './reminderPreferencesInputExpiryLeadTimeDays';
 
+/**
+ * Partial update fields are merged with the persisted account preferences before backend validation. The email-enabled combination requires at least one reminder category in the merged state. A payload that explicitly sets emailEnabled true and both categories false is rejected.
+ */
 export interface ReminderPreferencesInput {
   emailEnabled?: boolean;
   lowStockEnabled?: boolean;

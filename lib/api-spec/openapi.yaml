@@ -167,6 +167,9 @@ paths:
     patch:
       operationId: updateReminderPreferences
       tags: [reminder-preferences]
+      security:
+        - SessionCookie: []
+          CsrfToken: []
       summary: Partially update persisted reminder preferences for the signed-in account
       requestBody:
         required: true
@@ -185,6 +188,8 @@ paths:
           description: Unknown, missing or invalid preference values
         "401":
           description: Sign in required
+        "403":
+          description: Missing or invalid CSRF token
   /auth/code:
     post:
       operationId: requestEmailCode
@@ -1205,6 +1210,20 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
+      description: >-
+        Partial update fields are merged with the persisted account preferences before backend
+        validation. The email-enabled combination requires at least one reminder category in the
+        merged state. A payload that explicitly sets emailEnabled true and both categories false
+        is rejected.
+      not:
+        required: [emailEnabled, lowStockEnabled, expiryEnabled]
+        properties:
+          emailEnabled:
+            const: true
+          lowStockEnabled:
+            const: false
+          expiryEnabled:
+            const: false
       properties:
         emailEnabled:
           type: boolean

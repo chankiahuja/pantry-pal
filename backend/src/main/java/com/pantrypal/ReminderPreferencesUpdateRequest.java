@@ -3,6 +3,7 @@ package com.pantrypal;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -18,27 +19,70 @@ public class ReminderPreferencesUpdateRequest {
     private final Set<String> presentFields = new HashSet<>();
 
     @JsonSetter("emailEnabled")
-    public void setEmailEnabled(Boolean value) { requireNotNull("emailEnabled", value); emailEnabled = value; presentFields.add("emailEnabled"); }
+    public void setEmailEnabled(JsonNode value) {
+        requireBoolean("emailEnabled", value);
+        emailEnabled = value.booleanValue();
+        presentFields.add("emailEnabled");
+    }
     @JsonSetter("lowStockEnabled")
-    public void setLowStockEnabled(Boolean value) { requireNotNull("lowStockEnabled", value); lowStockEnabled = value; presentFields.add("lowStockEnabled"); }
+    public void setLowStockEnabled(JsonNode value) {
+        requireBoolean("lowStockEnabled", value);
+        lowStockEnabled = value.booleanValue();
+        presentFields.add("lowStockEnabled");
+    }
     @JsonSetter("expiryEnabled")
-    public void setExpiryEnabled(Boolean value) { requireNotNull("expiryEnabled", value); expiryEnabled = value; presentFields.add("expiryEnabled"); }
+    public void setExpiryEnabled(JsonNode value) {
+        requireBoolean("expiryEnabled", value);
+        expiryEnabled = value.booleanValue();
+        presentFields.add("expiryEnabled");
+    }
     @JsonSetter("cadence")
-    public void setCadence(String value) { requireNotNull("cadence", value); cadence = value; presentFields.add("cadence"); }
+    public void setCadence(JsonNode value) {
+        requireText("cadence", value);
+        cadence = value.textValue();
+        presentFields.add("cadence");
+    }
     @JsonSetter("deliveryTime")
-    public void setDeliveryTime(String value) { requireNotNull("deliveryTime", value); deliveryTime = value; presentFields.add("deliveryTime"); }
+    public void setDeliveryTime(JsonNode value) {
+        requireText("deliveryTime", value);
+        deliveryTime = value.textValue();
+        presentFields.add("deliveryTime");
+    }
     @JsonSetter("timezone")
-    public void setTimezone(String value) { requireNotNull("timezone", value); timezone = value; presentFields.add("timezone"); }
+    public void setTimezone(JsonNode value) {
+        requireText("timezone", value);
+        timezone = value.textValue();
+        presentFields.add("timezone");
+    }
     @JsonSetter("expiryLeadTimeDays")
-    public void setExpiryLeadTimeDays(Integer value) { requireNotNull("expiryLeadTimeDays", value); expiryLeadTimeDays = value; presentFields.add("expiryLeadTimeDays"); }
+    public void setExpiryLeadTimeDays(JsonNode value) {
+        requireInteger("expiryLeadTimeDays", value);
+        expiryLeadTimeDays = value.intValue();
+        presentFields.add("expiryLeadTimeDays");
+    }
 
     @JsonAnySetter
     public void unknown(String field, Object value) {
         throw new IllegalArgumentException("Unknown reminder preference field: " + field);
     }
 
-    private void requireNotNull(String field, Object value) {
-        if (value == null) throw new IllegalArgumentException(field + " must not be null");
+    private void requireBoolean(String field, JsonNode value) {
+        if (value == null || value.isNull() || !value.isBoolean()) {
+            throw new IllegalArgumentException(field + " must be a JSON boolean");
+        }
+    }
+
+    private void requireText(String field, JsonNode value) {
+        if (value == null || value.isNull() || !value.isTextual()) {
+            throw new IllegalArgumentException(field + " must be JSON text");
+        }
+    }
+
+    private void requireInteger(String field, JsonNode value) {
+        if (value == null || value.isNull() || !value.isIntegralNumber()
+            || value.canConvertToInt() == false) {
+            throw new IllegalArgumentException(field + " must be a JSON integer");
+        }
     }
 
     public Boolean getEmailEnabled() { return emailEnabled; }

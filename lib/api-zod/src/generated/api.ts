@@ -144,6 +144,31 @@ export const UpdateReminderPreferencesBody = zod.object({
   "timezone": zod.string().min(1).max(updateReminderPreferencesBodyTimezoneMax).optional(),
   "expiryLeadTimeDays": zod.union([zod.literal(1),zod.literal(3),zod.literal(7),zod.literal(14),zod.literal(30)]).optional()
 }).strict()
+  .refine((value) => Object.keys(value).length > 0, "At least one reminder preference field is required")
+  .superRefine((value, context) => {
+    if (value.emailEnabled === true
+      && value.lowStockEnabled === false
+      && value.expiryEnabled === false) {
+      context.addIssue({ code: zod.ZodIssueCode.custom, message: "emailEnabled requires lowStockEnabled or expiryEnabled" });
+    }
+  }).describe('Partial update fields are merged with the persisted account preferences before backend validation. The email-enabled combination requires at least one reminder category in the merged state. A payload that explicitly sets emailEnabled true and both categories false is rejected.')
+
+export const reminderPreferencesUpdateIsValidAgainst = (
+  body: unknown,
+  current?: { emailEnabled?: boolean; lowStockEnabled?: boolean; expiryEnabled?: boolean }
+) => {
+  const parsed = UpdateReminderPreferencesBody.safeParse(body);
+  if (!parsed.success) return false;
+  const merged = {
+    emailEnabled: current?.emailEnabled,
+    lowStockEnabled: current?.lowStockEnabled,
+    expiryEnabled: current?.expiryEnabled,
+    ...parsed.data
+  };
+  return !(merged.emailEnabled === true
+    && merged.lowStockEnabled === false
+    && merged.expiryEnabled === false);
+};
 
 export const updateReminderPreferencesResponseDeliveryTimeRegExp = new RegExp('^(?:[01][0-9]|2[0-3]):[0-5][0-9]$');
 export const updateReminderPreferencesResponseTimezoneMax = 100;
