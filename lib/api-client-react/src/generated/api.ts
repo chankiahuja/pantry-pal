@@ -42,6 +42,8 @@ import type {
   PriceLocation,
   PriceLocationInput,
   PurchaseResult,
+  ReminderPreferences,
+  ReminderPreferencesInput,
   ShoppingList,
   ShoppingListGenerationInput,
   ShoppingListInput,
@@ -600,6 +602,154 @@ export const useUpdatePriceLocation = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getUpdatePriceLocationMutationOptions(options));
+    }
+
+export const getGetReminderPreferencesUrl = () => {
+
+
+
+
+  return `/api/reminder-preferences`
+}
+
+/**
+ * @summary Get persisted reminder preferences for the signed-in account
+ */
+export const getReminderPreferences = async ( options?: Parameters<typeof customFetch>[1]): Promise<ReminderPreferences> => {
+
+  return customFetch<ReminderPreferences>(getGetReminderPreferencesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetReminderPreferencesQueryKey = () => {
+    return [
+    `/api/reminder-preferences`
+    ] as const;
+    }
+
+
+export const getGetReminderPreferencesQueryOptions = <TData = Awaited<ReturnType<typeof getReminderPreferences>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getReminderPreferences>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetReminderPreferencesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getReminderPreferences>>> = ({ signal }) => getReminderPreferences({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReminderPreferences>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetReminderPreferencesQueryResult = NonNullable<Awaited<ReturnType<typeof getReminderPreferences>>>
+export type GetReminderPreferencesQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get persisted reminder preferences for the signed-in account
+ */
+
+export function useGetReminderPreferences<TData = Awaited<ReturnType<typeof getReminderPreferences>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getReminderPreferences>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetReminderPreferencesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateReminderPreferencesUrl = () => {
+
+
+
+
+  return `/api/reminder-preferences`
+}
+
+/**
+ * @summary Partially update persisted reminder preferences for the signed-in account
+ */
+export const updateReminderPreferences = async (reminderPreferencesInput: ReminderPreferencesInput, options?: Parameters<typeof customFetch>[1]): Promise<ReminderPreferences> => {
+
+  return customFetch<ReminderPreferences>(getUpdateReminderPreferencesUrl(),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(reminderPreferencesInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateReminderPreferencesMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateReminderPreferences>>, TError,{data: BodyType<ReminderPreferencesInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateReminderPreferences>>, TError,{data: BodyType<ReminderPreferencesInput>}, TContext> => {
+
+const mutationKey = ['updateReminderPreferences'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateReminderPreferences>>, {data: BodyType<ReminderPreferencesInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateReminderPreferences(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateReminderPreferencesMutationResult = NonNullable<Awaited<ReturnType<typeof updateReminderPreferences>>>
+    export type UpdateReminderPreferencesMutationBody = BodyType<ReminderPreferencesInput>
+    export type UpdateReminderPreferencesMutationError = ErrorType<void>
+
+    /**
+ * @summary Partially update persisted reminder preferences for the signed-in account
+ */
+export const useUpdateReminderPreferences = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateReminderPreferences>>, TError,{data: BodyType<ReminderPreferencesInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateReminderPreferences>>,
+        TError,
+        {data: BodyType<ReminderPreferencesInput>},
+        TContext
+      > => {
+      return useMutation(getUpdateReminderPreferencesMutationOptions(options));
     }
 
 export const getRequestEmailCodeUrl = () => {

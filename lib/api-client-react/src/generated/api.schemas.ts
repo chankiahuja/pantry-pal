@@ -279,6 +279,81 @@ export interface PriceLocationInput {
   postalCode: string;
 }
 
+export type ReminderPreferencesCadence = typeof ReminderPreferencesCadence[keyof typeof ReminderPreferencesCadence];
+
+
+export const ReminderPreferencesCadence = {
+  EVERY_3_DAYS: 'EVERY_3_DAYS',
+  WEEKLY: 'WEEKLY',
+} as const;
+
+export type ReminderPreferencesExpiryLeadTimeDays = typeof ReminderPreferencesExpiryLeadTimeDays[keyof typeof ReminderPreferencesExpiryLeadTimeDays];
+
+
+export const ReminderPreferencesExpiryLeadTimeDays = {
+  NUMBER_1: 1,
+  NUMBER_3: 3,
+  NUMBER_7: 7,
+  NUMBER_14: 14,
+  NUMBER_30: 30,
+} as const;
+
+/**
+ * Account-scoped reminder preferences; email defaults off and existing in-app alert/SSE behavior is unchanged.
+ */
+export interface ReminderPreferences {
+  version: 1;
+  emailEnabled: boolean;
+  lowStockEnabled: boolean;
+  expiryEnabled: boolean;
+  cadence: ReminderPreferencesCadence;
+  /** @pattern ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$ */
+  deliveryTime: string;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  timezone: string;
+  expiryLeadTimeDays: ReminderPreferencesExpiryLeadTimeDays;
+}
+
+export type ReminderPreferencesInputCadence = typeof ReminderPreferencesInputCadence[keyof typeof ReminderPreferencesInputCadence];
+
+
+export const ReminderPreferencesInputCadence = {
+  EVERY_3_DAYS: 'EVERY_3_DAYS',
+  WEEKLY: 'WEEKLY',
+} as const;
+
+export type ReminderPreferencesInputExpiryLeadTimeDays = typeof ReminderPreferencesInputExpiryLeadTimeDays[keyof typeof ReminderPreferencesInputExpiryLeadTimeDays];
+
+
+export const ReminderPreferencesInputExpiryLeadTimeDays = {
+  NUMBER_1: 1,
+  NUMBER_3: 3,
+  NUMBER_7: 7,
+  NUMBER_14: 14,
+  NUMBER_30: 30,
+} as const;
+
+/**
+ * Partial update fields are merged with the persisted account preferences before backend validation. The email-enabled combination requires at least one reminder category in the merged state. A payload that explicitly sets emailEnabled true and both categories false is rejected.
+ */
+export interface ReminderPreferencesInput {
+  emailEnabled?: boolean;
+  lowStockEnabled?: boolean;
+  expiryEnabled?: boolean;
+  cadence?: ReminderPreferencesInputCadence;
+  /** @pattern ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$ */
+  deliveryTime?: string;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  timezone?: string;
+  expiryLeadTimeDays?: ReminderPreferencesInputExpiryLeadTimeDays;
+}
+
 export interface ShoppingList {
   id: number;
   name: string;

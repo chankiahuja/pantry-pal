@@ -26,6 +26,8 @@ tags:
     description: Shopper's preferred WhatsApp store
   - name: price-location
     description: Account-scoped location for live price comparisons
+  - name: reminder-preferences
+    description: Account-scoped reminder preference settings. Household sharing is not implemented; preferences belong to the signed-in account. Defaults are email disabled, low-stock and expiry enabled, every-three-days cadence, 09:00 local delivery, UTC and a one-day expiry lead time.
 paths:
   /account/deletion-status:
     get:
@@ -148,6 +150,46 @@ paths:
           description: Missing, unsupported or malformed country/postal-code combination
         "401":
           description: Sign in required
+  /reminder-preferences:
+    get:
+      operationId: getReminderPreferences
+      tags: [reminder-preferences]
+      summary: Get persisted reminder preferences for the signed-in account
+      responses:
+        "200":
+          description: Effective persisted account reminder preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReminderPreferences"
+        "401":
+          description: Sign in required
+    patch:
+      operationId: updateReminderPreferences
+      tags: [reminder-preferences]
+      security:
+        - SessionCookie: []
+          CsrfToken: []
+      summary: Partially update persisted reminder preferences for the signed-in account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReminderPreferencesInput"
+      responses:
+        "200":
+          description: Effective persisted account reminder preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReminderPreferences"
+        "400":
+          description: Unknown, missing or invalid preference values
+        "401":
+          description: Sign in required
+        "403":
+          description: Missing or invalid CSRF token
   /auth/code:
     post:
       operationId: requestEmailCode
@@ -1126,6 +1168,82 @@ components:
           minLength: 1
           maxLength: 32
       required: [countryCode, postalCode]
+
+    ReminderPreferences:
+      type: object
+      additionalProperties: false
+      description: Account-scoped reminder preferences; email defaults off and existing in-app alert/SSE behavior is unchanged.
+      required:
+        - version
+        - emailEnabled
+        - lowStockEnabled
+        - expiryEnabled
+        - cadence
+        - deliveryTime
+        - timezone
+        - expiryLeadTimeDays
+      properties:
+        version:
+          type: integer
+          const: 1
+        emailEnabled:
+          type: boolean
+        lowStockEnabled:
+          type: boolean
+        expiryEnabled:
+          type: boolean
+        cadence:
+          type: string
+          enum: [EVERY_3_DAYS, WEEKLY]
+        deliveryTime:
+          type: string
+          pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$'
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 100
+        expiryLeadTimeDays:
+          type: integer
+          enum: [1, 3, 7, 14, 30]
+
+    ReminderPreferencesInput:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        Partial update fields are merged with the persisted account preferences before backend
+        validation. The email-enabled combination requires at least one reminder category in the
+        merged state. A payload that explicitly sets emailEnabled true and both categories false
+        is rejected.
+      not:
+        required: [emailEnabled, lowStockEnabled, expiryEnabled]
+        properties:
+          emailEnabled:
+            const: true
+          lowStockEnabled:
+            const: false
+          expiryEnabled:
+            const: false
+      properties:
+        emailEnabled:
+          type: boolean
+        lowStockEnabled:
+          type: boolean
+        expiryEnabled:
+          type: boolean
+        cadence:
+          type: string
+          enum: [EVERY_3_DAYS, WEEKLY]
+        deliveryTime:
+          type: string
+          pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$'
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 100
+        expiryLeadTimeDays:
+          type: integer
+          enum: [1, 3, 7, 14, 30]
 
     ShoppingList:
       type: object

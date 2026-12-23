@@ -380,12 +380,39 @@ class AuthFlowTest {
         var signup = browser.post("/api/auth/code", Map.of("email", "new@example.com", "intent", "signup", "name", "New Person"), 200);
         var registered = browser.verify("new@example.com", signup, codes.get("new@example.com"), 200);
         assertThat(registered.get("account").get("name").asText()).isEqualTo("New Person");
+        long registeredId = registered.get("account").get("id").asLong();
+        assertThat(jdbc.queryForObject(
+            "SELECT COUNT(*) FROM account_reminder_preferences WHERE account_id=?",
+            Integer.class, registeredId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+            "SELECT email_enabled FROM account_reminder_preferences WHERE account_id=?",
+            Boolean.class, registeredId)).isFalse();
 
         now.addAndGet(30_000);
         var existingLogin = browser.post("/api/auth/code", Map.of("email", "new@example.com", "intent", "login"), 200);
         var signedIn = browser.verify("new@example.com", existingLogin, codes.get("new@example.com"), 200);
         assertThat(signedIn.get("account").get("name").asText()).isEqualTo("New Person");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM accounts WHERE email='new@example.com'", Integer.class)).isEqualTo(1);
+    }
+
+    @Test void preferenceInsertionFailureRollsBackNewAccountRegistration() throws Exception {
+        var browser = new Browser();
+        browser.session();
+        var challenge = browser.requestCode("rollback-preference@example.com");
+        jdbc.execute("ALTER TABLE account_reminder_preferences ADD CONSTRAINT reminder_preference_failure_probe CHECK (FALSE)");
+        try {
+            assertThatThrownBy(() -> auth.verify(
+                "rollback-preference@example.com",
+                challenge.get("challengeId").asText(),
+                codes.get("rollback-preference@example.com"),
+                "test-ip"))
+                .isInstanceOf(RuntimeException.class);
+            assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounts WHERE email='rollback-preference@example.com'",
+                Integer.class)).isZero();
+        } finally {
+            jdbc.execute("ALTER TABLE account_reminder_preferences DROP CONSTRAINT reminder_preference_failure_probe");
+        }
     }
 
     @Test void signupDoesNotClaimUnownedLegacyPantryData() throws Exception {
