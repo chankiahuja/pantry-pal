@@ -16,6 +16,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.mail.MailException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -178,7 +180,22 @@ public class AuthService {
         jdbc.update("UPDATE email_challenges SET used=TRUE,code_hash=NULL WHERE email=?", email);
         if (accounts.isEmpty()) {
             if (!"signup".equals(row.get("intent"))) throw invalid();
-            jdbc.update("INSERT INTO accounts(email,display_name) VALUES (?,?)", email, row.get("display_name"));
+            KeyHolder keys = new GeneratedKeyHolder();
+            jdbc.update(connection -> {
+                var statement = connection.prepareStatement(
+                    "INSERT INTO accounts(email,display_name) VALUES (?,?)",
+                    new String[]{"id"});
+                statement.setString(1, email);
+                statement.setString(2, (String) row.get("display_name"));
+                return statement;
+            }, keys);
+            long accountId = Objects.requireNonNull(keys.getKey()).longValue();
+            jdbc.update("""
+                INSERT INTO account_reminder_preferences (
+                    account_id, preference_version, email_enabled, low_stock_enabled, expiry_enabled,
+                    cadence, delivery_time, timezone, expiry_lead_time_days
+                ) VALUES (?, 1, FALSE, TRUE, TRUE, 'EVERY_3_DAYS', '09:00', 'UTC', 1)
+                """, accountId);
         }
         // Populate the string FK before any authenticated Spring Session can be saved.
         // Existing accounts were backfilled by V7; new accounts obtain their ID here.

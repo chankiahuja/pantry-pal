@@ -108,6 +108,61 @@ export const UpdatePriceLocationResponse = zod.object({
 
 
 /**
+ * @summary Get persisted reminder preferences for the signed-in account
+ */
+export const getReminderPreferencesResponseDeliveryTimeRegExp = new RegExp('^(?:[01][0-9]|2[0-3]):[0-5][0-9]$');
+export const getReminderPreferencesResponseTimezoneMax = 100;
+
+
+
+export const GetReminderPreferencesResponse = zod.object({
+  "version": zod.literal(1),
+  "emailEnabled": zod.boolean(),
+  "lowStockEnabled": zod.boolean(),
+  "expiryEnabled": zod.boolean(),
+  "cadence": zod.enum(['EVERY_3_DAYS', 'WEEKLY']),
+  "deliveryTime": zod.string().regex(getReminderPreferencesResponseDeliveryTimeRegExp),
+  "timezone": zod.string().min(1).max(getReminderPreferencesResponseTimezoneMax),
+  "expiryLeadTimeDays": zod.union([zod.literal(1),zod.literal(3),zod.literal(7),zod.literal(14),zod.literal(30)])
+}).describe('Account-scoped reminder preferences; email defaults off and existing in-app alert\/SSE behavior is unchanged.')
+
+
+/**
+ * @summary Partially update persisted reminder preferences for the signed-in account
+ */
+export const updateReminderPreferencesBodyDeliveryTimeRegExp = new RegExp('^(?:[01][0-9]|2[0-3]):[0-5][0-9]$');
+export const updateReminderPreferencesBodyTimezoneMax = 100;
+
+
+
+export const UpdateReminderPreferencesBody = zod.object({
+  "emailEnabled": zod.boolean().optional(),
+  "lowStockEnabled": zod.boolean().optional(),
+  "expiryEnabled": zod.boolean().optional(),
+  "cadence": zod.enum(['EVERY_3_DAYS', 'WEEKLY']).optional(),
+  "deliveryTime": zod.string().regex(updateReminderPreferencesBodyDeliveryTimeRegExp).optional(),
+  "timezone": zod.string().min(1).max(updateReminderPreferencesBodyTimezoneMax).optional(),
+  "expiryLeadTimeDays": zod.union([zod.literal(1),zod.literal(3),zod.literal(7),zod.literal(14),zod.literal(30)]).optional()
+}).strict()
+
+export const updateReminderPreferencesResponseDeliveryTimeRegExp = new RegExp('^(?:[01][0-9]|2[0-3]):[0-5][0-9]$');
+export const updateReminderPreferencesResponseTimezoneMax = 100;
+
+
+
+export const UpdateReminderPreferencesResponse = zod.object({
+  "version": zod.literal(1),
+  "emailEnabled": zod.boolean(),
+  "lowStockEnabled": zod.boolean(),
+  "expiryEnabled": zod.boolean(),
+  "cadence": zod.enum(['EVERY_3_DAYS', 'WEEKLY']),
+  "deliveryTime": zod.string().regex(updateReminderPreferencesResponseDeliveryTimeRegExp),
+  "timezone": zod.string().min(1).max(updateReminderPreferencesResponseTimezoneMax),
+  "expiryLeadTimeDays": zod.union([zod.literal(1),zod.literal(3),zod.literal(7),zod.literal(14),zod.literal(30)])
+}).describe('Account-scoped reminder preferences; email defaults off and existing in-app alert\/SSE behavior is unchanged.')
+
+
+/**
  * Login requests enqueue delivery and return the same challenge shape whether an account exists or not. Only existing accounts receive login email. SMTP timing and failures do not affect the login response. Signup sends synchronously and may return a delivery error.
  * @summary Request an expiring email code with request limits and resend cooldown
  */
