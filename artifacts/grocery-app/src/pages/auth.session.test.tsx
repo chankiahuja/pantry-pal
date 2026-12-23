@@ -6,12 +6,20 @@ import { JSDOM } from "jsdom";
 import { MockPantryApi } from "../mocks/pantry-api";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/login" });
-for (const key of ["window", "document", "navigator", "location", "history", "HTMLElement", "HTMLInputElement", "HTMLButtonElement", "HTMLSelectElement", "HTMLTextAreaElement", "Element", "Node", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "NodeFilter", "MutationObserver", "getComputedStyle", "localStorage"] as const) {
+for (const key of ["window", "document", "navigator", "location", "history", "HTMLElement", "HTMLInputElement", "HTMLButtonElement", "HTMLSelectElement", "HTMLTextAreaElement", "HTMLFormElement", "Element", "Node", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "NodeFilter", "MutationObserver", "getComputedStyle", "localStorage"] as const) {
   Object.defineProperty(globalThis, key, { configurable: true, value: key === "window" ? dom.window : dom.window[key] });
 }
 Object.defineProperty(globalThis, "React", { configurable: true, value: React });
 Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, writable: true, value: true });
 dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+Object.defineProperty(globalThis, "ResizeObserver", {
+  configurable: true,
+  value: class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+});
 // Wouter's external-store shim chooses its browser implementation at import time.
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { Router } = await import("wouter");
@@ -50,6 +58,18 @@ class AuthApi {
   recentAuthentication = true;
   deletionFailure = false;
   deletionGate: Promise<void> | null = null;
+  reminderPreferences = {
+    version: 1 as const,
+    emailEnabled: false,
+    lowStockEnabled: true,
+    expiryEnabled: true,
+    cadence: "EVERY_3_DAYS" as const,
+    deliveryTime: "09:00",
+    timezone: "UTC",
+    expiryLeadTimeDays: 1 as const,
+  };
+  reminderPreferencesFailure = false;
+  reminderPreferencesSaveFailure = false;
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const path = new URL(String(input), "http://localhost").pathname;
     const method = (init?.method || "GET").toUpperCase();
@@ -81,6 +101,16 @@ class AuthApi {
     }
     if (!this.authenticated) return json({ error: "Sign in" }, 401);
     if (path === "/api/account/deletion-status") return json({ recentAuthentication: this.recentAuthentication });
+    if (path === "/api/reminder-preferences" && method === "GET")
+      return this.reminderPreferencesFailure
+        ? json({ error: "Temporary reminder failure" }, 500)
+        : json(this.reminderPreferences);
+    if (path === "/api/reminder-preferences" && method === "PATCH") {
+      if (csrf !== this.csrf) return json({ error: "CSRF missing" }, 403);
+      if (this.reminderPreferencesSaveFailure) return json({ error: "Temporary save failure" }, 500);
+      this.reminderPreferences = { ...this.reminderPreferences, ...body } as typeof this.reminderPreferences;
+      return json(this.reminderPreferences);
+    }
     if (path === "/api/account" && method === "DELETE") {
       if (csrf !== this.csrf) return json({ error: "CSRF missing" }, 403);
       if (this.deletionGate) await this.deletionGate;
@@ -106,6 +136,44 @@ async function mount(path: string, api: AuthApi, preview = false) {
 }
 
 describe("privacy and account deletion", { concurrency: false }, () => {
+  it("loads persisted reminder preferences and saves valid changes", async () => {
+    const api = new AuthApi(); api.authenticated = true;
+    await mount("/account", api);
+
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    await waitFor(() => assert.equal((screen.getByRole("switch", { name: "Email reminders" }) as HTMLButtonElement).getAttribute("aria-checked"), "false"));
+    assert.equal((screen.getByRole("switch", { name: "Low-stock reminders" }) as HTMLButtonElement).getAttribute("aria-checked"), "true");
+    assert.equal((screen.getByRole("combobox", { name: "Cadence" }) as HTMLSelectElement).value, "EVERY_3_DAYS");
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Cadence" }), { target: { value: "WEEKLY" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save reminder preferences" }));
+    await screen.findByText("Reminder preferences saved");
+    assert.equal(api.reminderPreferences.cadence, "WEEKLY");
+  });
+
+  it("preserves reminder draft edits after save failure and supports retry", async () => {
+    const api = new AuthApi(); api.authenticated = true; api.reminderPreferencesSaveFailure = true;
+    await mount("/account", api);
+
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    fireEvent.change(await screen.findByRole("combobox", { name: "Cadence" }), { target: { value: "WEEKLY" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save reminder preferences" }));
+    await screen.findByText(/couldn't save your reminder preferences/i);
+    assert.equal((screen.getByRole("combobox", { name: "Cadence" }) as HTMLSelectElement).value, "WEEKLY");
+
+    api.reminderPreferencesSaveFailure = false;
+    fireEvent.click(screen.getByRole("button", { name: "Save reminder preferences" }));
+    await screen.findByText("Reminder preferences saved");
+    assert.equal(api.reminderPreferences.cadence, "WEEKLY");
+  });
+
+  it("shows a recoverable reminder preference load error", async () => {
+    const api = new AuthApi(); api.authenticated = true; api.reminderPreferencesFailure = true;
+    await mount("/account", api);
+    await screen.findByText("We couldn't load your reminder preferences.");
+    assert.ok(screen.getByRole("button", { name: "Try loading again" }));
+  });
+
   it("clears signed-in queries and only this account's read markers after confirmed deletion", async () => {
     const api = new AuthApi(); api.authenticated = true;
     localStorage.setItem("pantrypal-seen-notifications:1", "[]");
