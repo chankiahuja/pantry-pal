@@ -6,6 +6,7 @@ import { useSessionAccess } from "@/lib/preview-access";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ReminderPreferencesSettings } from "@/components/reminder-preferences-settings";
 
 export default function AccountSettings() {
   const session = useSessionAccess();
@@ -71,6 +72,14 @@ export default function AccountSettings() {
         <p className="mt-3 break-all">{session.account?.email ?? "Demo preview"}</p>
         <p className="mt-3"><Link href="/privacy" className="underline">Privacy notice</Link></p>
       </section>
+      {session.demo ? (
+        <section className="rounded-2xl border bg-card p-6">
+          <h2 className="text-xl font-semibold">Reminder preferences</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Reminder preferences are available for signed-in accounts.</p>
+        </section>
+      ) : session.account ? (
+        <ReminderPreferencesSettings accountId={session.account.id} />
+      ) : null}
       <section className="rounded-2xl border border-destructive/30 bg-card p-6" aria-labelledby="delete-heading">
         <h2 id="delete-heading" className="text-xl font-semibold">Delete account</h2>
         <p className="my-4">Permanently remove your account and its associated data from PantryPal's active application database. You cannot undo this action.</p>
