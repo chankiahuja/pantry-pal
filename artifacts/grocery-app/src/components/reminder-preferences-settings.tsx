@@ -17,13 +17,48 @@ type Props = {
   accountId: number;
 };
 
+/** Sensible fallback when {@link Intl.supportedValuesOf} is unavailable. */
+const FALLBACK_TIMEZONES: readonly string[] = [
+  "Africa/Cairo",
+  "Africa/Johannesburg",
+  "America/Chicago",
+  "America/Los_Angeles",
+  "America/New_York",
+  "America/Sao_Paulo",
+  "America/Toronto",
+  "Asia/Calcutta",
+  "Asia/Dubai",
+  "Asia/Hong_Kong",
+  "Asia/Jakarta",
+  "Asia/Karachi",
+  "Asia/Seoul",
+  "Asia/Shanghai",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+  "Europe/Amsterdam",
+  "Europe/Berlin",
+  "Europe/London",
+  "Europe/Moscow",
+  "Europe/Paris",
+  "Pacific/Auckland",
+  "UTC",
+];
+
 function supportedTimezones(current: string): string[] {
   const intlWithZones = Intl as typeof Intl & {
     supportedValuesOf?: (key: "timeZone") => string[];
   };
-  const zones = intlWithZones.supportedValuesOf?.("timeZone") ?? [];
+  let zones: string[];
+  try {
+    zones = intlWithZones.supportedValuesOf?.("timeZone") ?? FALLBACK_TIMEZONES.slice();
+  } catch {
+    zones = FALLBACK_TIMEZONES.slice();
+  }
   return Array.from(new Set(["UTC", ...zones, current])).sort();
 }
+
+const DELIVERY_TIME_PATTERN = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 export function ReminderPreferencesSettings({ accountId }: Props) {
   const client = useQueryClient();
@@ -37,12 +72,14 @@ export function ReminderPreferencesSettings({ accountId }: Props) {
   const [dirty, setDirty] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [saveNotice, setSaveNotice] = useState("");
+  const [deliveryTimeError, setDeliveryTimeError] = useState("");
 
   useEffect(() => {
     setDraft(null);
     setDirty(false);
     setSaveError("");
     setSaveNotice("");
+    setDeliveryTimeError("");
   }, [accountId]);
 
   useEffect(() => {
@@ -61,6 +98,7 @@ export function ReminderPreferencesSettings({ accountId }: Props) {
     setDirty(true);
     setSaveError("");
     setSaveNotice("");
+    if ("deliveryTime" in patch) setDeliveryTimeError("");
   }
 
   const invalidCategoryCombination =
@@ -68,8 +106,18 @@ export function ReminderPreferencesSettings({ accountId }: Props) {
     draft.lowStockEnabled === false &&
     draft.expiryEnabled === false;
 
+  const controlsDisabled = update.isPending;
+
   async function save() {
     if (!draft || !preferences.data || update.isPending || invalidCategoryCombination) return;
+
+    // Delivery time validation
+    const deliveryTime = draft.deliveryTime;
+    if (!deliveryTime || !DELIVERY_TIME_PATTERN.test(deliveryTime)) {
+      setDeliveryTimeError("Enter a valid delivery time in HH:mm format (for example, 09:00).");
+      return;
+    }
+
     const persisted = preferences.data;
     const changes: ReminderPreferencesInput = {};
     if (draft.emailEnabled !== persisted.emailEnabled) changes.emailEnabled = draft.emailEnabled;
@@ -93,8 +141,27 @@ export function ReminderPreferencesSettings({ accountId }: Props) {
       setDirty(false);
       setSaveNotice("Reminder preferences saved");
       toast({ title: "Reminder preferences saved" });
-    } catch {
-      setSaveError("We couldn't save your reminder preferences. Your changes are still here; please try again.");
+    } catch (error) {
+      let message = "We couldn't save your reminder preferences. Your changes are still here; please try again.";
+      const isHttpError = error !== null && typeof error === "object" && "status" in error && "data" in error;
+      if (isHttpError && (error as { status: number }).status === 400) {
+        const data = (error as { data: unknown }).data;
+        const serverMessage =
+          typeof (data as Record<string, unknown>)?.error === "string"
+            ? String((data as Record<string, unknown>).error)
+            : typeof (data as Record<string, unknown>)?.message === "string"
+              ? String((data as Record<string, unknown>).message)
+              : null;
+        // Try to associate a deliveryTime-specific server error with the field.
+        if (serverMessage && /delivery.?time|deliverytime/i.test(serverMessage)) {
+          setDeliveryTimeError(serverMessage);
+          return;
+        }
+        message = serverMessage
+          ? `Couldn't save: ${serverMessage}`
+          : "Some preference values weren't accepted. Check your selections and try again.";
+      }
+      setSaveError(message);
       toast({
         title: "Could not save reminder preferences",
         description: "Your changes were kept so you can retry.",
@@ -135,10 +202,11 @@ export function ReminderPreferencesSettings({ accountId }: Props) {
               aria-describedby="email-reminders-description"
               checked={draft.emailEnabled}
               onCheckedChange={emailEnabled => edit({ emailEnabled })}
+              disabled={controlsDisabled}
             />
           </div>
 
-          <fieldset className="space-y-3">
+          <fieldset className="space-y-3" disabled={controlsDisabled}>
             <legend className="font-medium">Reminder categories</legend>
             <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
               <Label htmlFor="low-stock-reminders">Low-stock reminders</Label>
@@ -146,6 +214,7 @@ export function ReminderPreferencesSettings({ accountId }: Props) {
                 id="low-stock-reminders"
                 checked={draft.lowStockEnabled}
                 onCheckedChange={lowStockEnabled => edit({ lowStockEnabled })}
+                disabled={controlsDisabled}
               />
             </div>
             <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
@@ -154,6 +223,7 @@ export function ReminderPreferencesSettings({ accountId }: Props) {
                 id="expiry-reminders"
                 checked={draft.expiryEnabled}
                 onCheckedChange={expiryEnabled => edit({ expiryEnabled })}
+                disabled={controlsDisabled}
               />
             </div>
           </fieldset>
@@ -171,6 +241,7 @@ export function ReminderPreferencesSettings({ accountId }: Props) {
                 id="reminder-cadence"
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={draft.cadence}
+                disabled={controlsDisabled}
                 onChange={event => edit({ cadence: event.target.value as ReminderPreferences["cadence"] })}
               >
                 <option value={ReminderPreferencesCadence.EVERY_3_DAYS}>Every three days</option>
@@ -183,6 +254,7 @@ export function ReminderPreferencesSettings({ accountId }: Props) {
                 id="expiry-lead-time"
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={draft.expiryLeadTimeDays}
+                disabled={controlsDisabled}
                 onChange={event => edit({ expiryLeadTimeDays: Number(event.target.value) as ReminderPreferences["expiryLeadTimeDays"] })}
               >
                 {[1, 3, 7, 14, 30].map(days => (
@@ -195,10 +267,19 @@ export function ReminderPreferencesSettings({ accountId }: Props) {
               <input
                 id="delivery-time"
                 type="time"
+                required
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={draft.deliveryTime}
+                disabled={controlsDisabled}
+                aria-describedby={deliveryTimeError ? "delivery-time-error" : undefined}
+                aria-invalid={deliveryTimeError ? true : undefined}
                 onChange={event => edit({ deliveryTime: event.target.value })}
               />
+              {deliveryTimeError && (
+                <p id="delivery-time-error" role="alert" className="text-sm text-destructive">
+                  {deliveryTimeError}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="reminder-timezone">IANA timezone</Label>
@@ -206,6 +287,7 @@ export function ReminderPreferencesSettings({ accountId }: Props) {
                 id="reminder-timezone"
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                 value={draft.timezone}
+                disabled={controlsDisabled}
                 onChange={event => edit({ timezone: event.target.value })}
               >
                 {timezones.map(zone => <option key={zone} value={zone}>{zone}</option>)}
@@ -215,7 +297,7 @@ export function ReminderPreferencesSettings({ accountId }: Props) {
 
           {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
           {saveNotice && <p role="status" className="text-sm text-muted-foreground">{saveNotice}</p>}
-          {dirty && <p role="status" className="text-sm text-muted-foreground">Unsaved changes</p>}
+          {dirty && !update.isPending && <p role="status" className="text-sm text-muted-foreground">Unsaved changes</p>}
           <Button type="submit" disabled={!dirty || update.isPending || invalidCategoryCombination}>
             {update.isPending ? "Saving…" : "Save reminder preferences"}
           </Button>

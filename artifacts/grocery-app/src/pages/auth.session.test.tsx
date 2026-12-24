@@ -4,6 +4,7 @@ import { authFeatures } from "../lib/auth-features";
 import React from "react";
 import { JSDOM } from "jsdom";
 import { MockPantryApi } from "../mocks/pantry-api";
+import type { ReminderPreferences } from "@workspace/api-client-react";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/login" });
 for (const key of ["window", "document", "navigator", "location", "history", "HTMLElement", "HTMLInputElement", "HTMLButtonElement", "HTMLSelectElement", "HTMLTextAreaElement", "HTMLFormElement", "Element", "Node", "Event", "MouseEvent", "CustomEvent", "KeyboardEvent", "NodeFilter", "MutationObserver", "getComputedStyle", "localStorage"] as const) {
@@ -58,7 +59,7 @@ class AuthApi {
   recentAuthentication = true;
   deletionFailure = false;
   deletionGate: Promise<void> | null = null;
-  reminderPreferences = {
+  reminderPreferences: ReminderPreferences = {
     version: 1 as const,
     emailEnabled: false,
     lowStockEnabled: true,
@@ -70,6 +71,8 @@ class AuthApi {
   };
   reminderPreferencesFailure = false;
   reminderPreferencesSaveFailure = false;
+  reminderPreferencesLoadGate: Promise<void> | null = null;
+  reminderPreferencesSaveResponse: ((json: (v: unknown, s?: number) => Response) => Response | Promise<Response>) | null = null;
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const path = new URL(String(input), "http://localhost").pathname;
     const method = (init?.method || "GET").toUpperCase();
@@ -101,12 +104,15 @@ class AuthApi {
     }
     if (!this.authenticated) return json({ error: "Sign in" }, 401);
     if (path === "/api/account/deletion-status") return json({ recentAuthentication: this.recentAuthentication });
-    if (path === "/api/reminder-preferences" && method === "GET")
+    if (path === "/api/reminder-preferences" && method === "GET") {
+      if (this.reminderPreferencesLoadGate) await this.reminderPreferencesLoadGate;
       return this.reminderPreferencesFailure
         ? json({ error: "Temporary reminder failure" }, 500)
         : json(this.reminderPreferences);
+    }
     if (path === "/api/reminder-preferences" && method === "PATCH") {
       if (csrf !== this.csrf) return json({ error: "CSRF missing" }, 403);
+      if (this.reminderPreferencesSaveResponse) return this.reminderPreferencesSaveResponse(json);
       if (this.reminderPreferencesSaveFailure) return json({ error: "Temporary save failure" }, 500);
       this.reminderPreferences = { ...this.reminderPreferences, ...body } as typeof this.reminderPreferences;
       return json(this.reminderPreferences);
@@ -758,5 +764,340 @@ describe("real email authentication", { concurrency: false }, () => {
     assert.equal(api.authenticated, false);
     assert.equal(api.requests.filter(request => request.path === "/api/auth/verify").length, 0);
     assert.equal(screen.queryByRole("heading", { name: "Dashboard" }), null);
+  });
+});
+
+describe("reminder preferences settings", { concurrency: false }, () => {
+  it("shows a loading state before preferences arrive", async () => {
+    const api = new AuthApi();
+    api.authenticated = true;
+    let release!: () => void;
+    api.reminderPreferencesLoadGate = new Promise<void>(resolve => { release = resolve; });
+    await mount("/account", api);
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    assert.ok(screen.queryByText("Loading reminder preferences…"));
+    release();
+    await waitFor(() => assert.equal(screen.queryByText("Loading reminder preferences…"), null));
+  });
+
+  it("renders non-default server values and does not implicitly opt in to email", async () => {
+    const api = new AuthApi();
+    api.authenticated = true;
+    // Use non-default values so the test cannot pass by displaying hardcoded defaults.
+    api.reminderPreferences = {
+      version: 1,
+      emailEnabled: false,         // must remain false
+      lowStockEnabled: false,      // non-default (default is true)
+      expiryEnabled: true,
+      cadence: "WEEKLY",           // non-default (default is EVERY_3_DAYS)
+      deliveryTime: "18:30",       // non-default (default is 09:00)
+      timezone: "Asia/Tokyo",      // non-default (default is UTC)
+      expiryLeadTimeDays: 7,       // non-default (default is 1)
+    };
+    await mount("/account", api);
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    // Email must not be implicitly enabled
+    await waitFor(() =>
+      assert.equal(
+        (screen.getByRole("switch", { name: "Email reminders" }) as HTMLButtonElement).getAttribute("aria-checked"),
+        "false",
+      ),
+    );
+    assert.equal(
+      (screen.getByRole("switch", { name: "Low-stock reminders" }) as HTMLButtonElement).getAttribute("aria-checked"),
+      "false",
+    );
+    assert.equal(
+      (screen.getByRole("combobox", { name: "Cadence" }) as HTMLSelectElement).value,
+      "WEEKLY",
+    );
+    assert.equal(
+      (screen.getByRole("combobox", { name: "Expiry lead time" }) as HTMLSelectElement).value,
+      "7",
+    );
+    assert.equal(
+      (screen.getByLabelText("Preferred local delivery time") as HTMLInputElement).value,
+      "18:30",
+    );
+    assert.equal(
+      (screen.getByRole("combobox", { name: "IANA timezone" }) as HTMLSelectElement).value,
+      "Asia/Tokyo",
+    );
+  });
+
+  it("saves email opt-out, cadence, timezone, expiry lead time and delivery time", async () => {
+    const api = new AuthApi();
+    api.authenticated = true;
+    api.reminderPreferences = {
+      version: 1,
+      emailEnabled: true,
+      lowStockEnabled: true,
+      expiryEnabled: true,
+      cadence: "EVERY_3_DAYS",
+      deliveryTime: "09:00",
+      timezone: "UTC",
+      expiryLeadTimeDays: 1,
+    };
+    await mount("/account", api);
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    // Wait for form to load
+    await waitFor(() =>
+      assert.equal(
+        (screen.getByRole("switch", { name: "Email reminders" }) as HTMLButtonElement).getAttribute("aria-checked"),
+        "true",
+      ),
+    );
+
+    // Opt out of email
+    fireEvent.click(screen.getByRole("switch", { name: "Email reminders" }));
+    // Change cadence
+    fireEvent.change(screen.getByRole("combobox", { name: "Cadence" }), { target: { value: "WEEKLY" } });
+    // Change expiry lead time
+    fireEvent.change(screen.getByRole("combobox", { name: "Expiry lead time" }), { target: { value: "14" } });
+    // Change delivery time
+    fireEvent.change(screen.getByLabelText("Preferred local delivery time"), { target: { value: "20:00" } });
+    // Change timezone
+    fireEvent.change(screen.getByRole("combobox", { name: "IANA timezone" }), { target: { value: "Europe/London" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save reminder preferences" }));
+    await screen.findByText("Reminder preferences saved");
+
+    // Verify PATCH body contained the changed fields
+    const patchRequest = api.requests.find(r => r.path === "/api/reminder-preferences" && r.method === "PATCH");
+    assert.ok(patchRequest, "PATCH request should have been sent");
+    assert.equal(patchRequest!.body.emailEnabled, false);
+    assert.equal(patchRequest!.body.cadence, "WEEKLY");
+    assert.equal(patchRequest!.body.expiryLeadTimeDays, 14);
+    assert.equal(patchRequest!.body.deliveryTime, "20:00");
+    assert.equal(patchRequest!.body.timezone, "Europe/London");
+    // Server state updated
+    assert.equal(api.reminderPreferences.emailEnabled, false);
+    assert.equal(api.reminderPreferences.cadence, "WEEKLY");
+  });
+
+  it("blocks save when email is enabled but both categories are disabled", async () => {
+    const api = new AuthApi();
+    api.authenticated = true;
+    api.reminderPreferences = {
+      version: 1,
+      emailEnabled: false,
+      lowStockEnabled: true,
+      expiryEnabled: false,
+      cadence: "EVERY_3_DAYS",
+      deliveryTime: "09:00",
+      timezone: "UTC",
+      expiryLeadTimeDays: 1,
+    };
+    await mount("/account", api);
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    await waitFor(() =>
+      assert.equal(
+        (screen.getByRole("switch", { name: "Low-stock reminders" }) as HTMLButtonElement).getAttribute("aria-checked"),
+        "true",
+      ),
+    );
+    // Enable email, then disable low-stock (the only enabled category)
+    fireEvent.click(screen.getByRole("switch", { name: "Email reminders" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Low-stock reminders" }));
+    await screen.findByRole("alert");
+    assert.ok(screen.getByText(/at least one reminder category/));
+    assert.ok((screen.getByRole("button", { name: "Save reminder preferences" }) as HTMLButtonElement).disabled);
+    assert.equal(api.requests.filter(r => r.path === "/api/reminder-preferences" && r.method === "PATCH").length, 0);
+  });
+
+  it("blocks save when delivery time is empty and preserves draft", async () => {
+    const api = new AuthApi();
+    api.authenticated = true;
+    await mount("/account", api);
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    // Wait for form to be ready
+    await waitFor(() => assert.ok(!screen.queryByText("Loading reminder preferences…")));
+    await waitFor(() => assert.ok(screen.queryByLabelText("Preferred local delivery time")));
+    // Change cadence to make the form dirty (enables Save button)
+    fireEvent.change(screen.getByRole("combobox", { name: "Cadence" }), { target: { value: "WEEKLY" } });
+    // Clear delivery time
+    fireEvent.change(screen.getByLabelText("Preferred local delivery time"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save reminder preferences" }));
+    // Field-level error should appear
+    await screen.findByText(/valid delivery time/i);
+    // aria-invalid set on the field
+    assert.equal(screen.getByLabelText("Preferred local delivery time").getAttribute("aria-invalid"), "true");
+    // Draft cadence change is preserved
+    assert.equal((screen.getByRole("combobox", { name: "Cadence" }) as HTMLSelectElement).value, "WEEKLY");
+    // No PATCH sent
+    assert.equal(api.requests.filter(r => r.path === "/api/reminder-preferences" && r.method === "PATCH").length, 0);
+  });
+
+  it("clears delivery time error when the field is corrected", async () => {
+    const api = new AuthApi();
+    api.authenticated = true;
+    await mount("/account", api);
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    await waitFor(() => assert.ok(!screen.queryByText("Loading reminder preferences…")));
+    await waitFor(() => assert.ok(screen.queryByLabelText("Preferred local delivery time")));
+    fireEvent.change(screen.getByRole("combobox", { name: "Cadence" }), { target: { value: "WEEKLY" } });
+    fireEvent.change(screen.getByLabelText("Preferred local delivery time"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save reminder preferences" }));
+    // Error appears
+    await screen.findByText(/valid delivery time/i);
+    // Fix the value
+    fireEvent.change(screen.getByLabelText("Preferred local delivery time"), { target: { value: "14:00" } });
+    await waitFor(() => assert.equal(screen.queryByText(/valid delivery time/i), null));
+    assert.equal(screen.getByLabelText("Preferred local delivery time").getAttribute("aria-invalid"), null);
+  });
+
+  it("disables preference controls while PATCH is in flight and re-enables them after", async () => {
+    const api = new AuthApi();
+    api.authenticated = true;
+    let release!: () => void;
+    api.reminderPreferencesLoadGate = new Promise<void>(resolve => { release = resolve; });
+    await mount("/account", api);
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    // Loading indicator is shown while gate is held
+    assert.ok(screen.queryByText("Loading reminder preferences…"));
+    // Release so form renders
+    release();
+    await waitFor(() => assert.ok(screen.queryByLabelText("Preferred local delivery time")));
+
+    // Now set up the PATCH gate
+    let releasePatch!: () => void;
+    const patchDone = new Promise<void>(resolve => { releasePatch = resolve; });
+    api.reminderPreferencesSaveResponse = async (json) => {
+      await patchDone;
+      api.reminderPreferences = { ...api.reminderPreferences, cadence: "WEEKLY" as const };
+      return json(api.reminderPreferences);
+    };
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Cadence" }), { target: { value: "WEEKLY" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save reminder preferences" }));
+
+    // While pending: button shows saving indicator and is disabled
+    await screen.findByRole("button", { name: "Saving…" });
+    assert.ok((screen.getByRole("button", { name: "Saving…" }) as HTMLButtonElement).disabled);
+    // Email switch is disabled during save
+    assert.ok((screen.getByRole("switch", { name: "Email reminders" }) as HTMLButtonElement).disabled);
+    // Duplicate submit has no effect
+    fireEvent.click(screen.getByRole("button", { name: "Saving…" }));
+    assert.equal(api.requests.filter(r => r.path === "/api/reminder-preferences" && r.method === "PATCH").length, 1);
+
+    releasePatch();
+    // After completion: Save button re-appears and controls are re-enabled
+    await screen.findByText("Reminder preferences saved");
+    assert.ok(!(screen.getByRole("switch", { name: "Email reminders" }) as HTMLButtonElement).disabled);
+  });
+
+  it("preserves draft after failed PATCH and shows retry guidance", async () => {
+    const api = new AuthApi();
+    api.authenticated = true;
+    api.reminderPreferencesSaveFailure = true;
+    await mount("/account", api);
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    fireEvent.change(await screen.findByRole("combobox", { name: "Cadence" }), { target: { value: "WEEKLY" } });
+    fireEvent.change(screen.getByLabelText("Preferred local delivery time"), { target: { value: "21:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save reminder preferences" }));
+    await screen.findByText(/couldn't save your reminder preferences/i);
+    // Draft is preserved
+    assert.equal((screen.getByRole("combobox", { name: "Cadence" }) as HTMLSelectElement).value, "WEEKLY");
+    assert.equal((screen.getByLabelText("Preferred local delivery time") as HTMLInputElement).value, "21:00");
+    // Retry succeeds
+    api.reminderPreferencesSaveFailure = false;
+    fireEvent.click(screen.getByRole("button", { name: "Save reminder preferences" }));
+    await screen.findByText("Reminder preferences saved");
+    assert.equal(api.reminderPreferences.cadence, "WEEKLY");
+    assert.equal(api.reminderPreferences.deliveryTime, "21:00");
+  });
+
+  it("distinguishes a 400 validation error from a generic server failure", async () => {
+    const api = new AuthApi();
+    api.authenticated = true;
+    api.reminderPreferencesSaveResponse = (json) =>
+      json({ error: "deliveryTime format is invalid" }, 400);
+    await mount("/account", api);
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    await waitFor(() => assert.ok(!screen.queryByText("Loading reminder preferences…")));
+    await waitFor(() => assert.ok(screen.queryByLabelText("Preferred local delivery time")));
+    fireEvent.change(screen.getByRole("combobox", { name: "Cadence" }), { target: { value: "WEEKLY" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save reminder preferences" }));
+    // Server delivery-time error should be associated with the field
+    await screen.findByText("deliveryTime format is invalid");
+    // Should appear as a field-level error (aria-invalid on the time input)
+    assert.equal(screen.getByLabelText("Preferred local delivery time").getAttribute("aria-invalid"), "true");
+  });
+
+  it("shows a load error with a working retry button", async () => {
+    const api = new AuthApi();
+    api.authenticated = true;
+    api.reminderPreferencesFailure = true;
+    await mount("/account", api);
+    await screen.findByText("We couldn't load your reminder preferences.");
+    const retryButton = screen.getByRole("button", { name: "Try loading again" });
+    assert.ok(retryButton);
+    // Fix the failure and actually click retry
+    api.reminderPreferencesFailure = false;
+    fireEvent.click(retryButton);
+    // Preferences should now load successfully
+    await waitFor(() =>
+      assert.equal(
+        (screen.getByRole("switch", { name: "Email reminders" }) as HTMLButtonElement).getAttribute("aria-checked"),
+        "false",
+      ),
+    );
+    assert.equal(screen.queryByText("We couldn't load your reminder preferences."), null);
+  });
+
+  it("matches the GET/PATCH contract from the generated API client", async () => {
+    const api = new AuthApi();
+    api.authenticated = true;
+    api.reminderPreferences = {
+      version: 1,
+      emailEnabled: false,
+      lowStockEnabled: true,
+      expiryEnabled: true,
+      cadence: "EVERY_3_DAYS",
+      deliveryTime: "09:00",
+      timezone: "UTC",
+      expiryLeadTimeDays: 1,
+    };
+    await mount("/account", api);
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    // GET was issued to the correct path
+    const getRequest = api.requests.find(r => r.path === "/api/reminder-preferences" && r.method === "GET");
+    assert.ok(getRequest, "GET /api/reminder-preferences should have been issued");
+    // Make a change and save
+    fireEvent.change(await screen.findByRole("combobox", { name: "Cadence" }), { target: { value: "WEEKLY" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save reminder preferences" }));
+    await screen.findByText("Reminder preferences saved");
+    const patchRequest = api.requests.find(r => r.path === "/api/reminder-preferences" && r.method === "PATCH");
+    assert.ok(patchRequest, "PATCH /api/reminder-preferences should have been issued");
+    // Only changed fields are sent
+    assert.equal(patchRequest!.body.cadence, "WEEKLY");
+    assert.equal(patchRequest!.body.emailEnabled, undefined);
+    assert.equal(patchRequest!.body.timezone, undefined);
+    // Response is reflected in the UI
+    assert.equal(
+      (screen.getByRole("combobox", { name: "Cadence" }) as HTMLSelectElement).value,
+      "WEEKLY",
+    );
+  });
+
+  it("email preference changes do not affect in-app alert behavior", async () => {
+    const api = new AuthApi();
+    api.authenticated = true;
+    await mount("/account", api);
+    await screen.findByRole("heading", { name: "Reminder preferences" });
+    await waitFor(() => assert.ok(!screen.queryByText("Loading reminder preferences…")));
+    // Enable email reminders
+    fireEvent.click(screen.getByRole("switch", { name: "Email reminders" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save reminder preferences" }));
+    await screen.findByText("Reminder preferences saved");
+    // The notification bell (in-app alerts) must still be present and unchanged
+    assert.ok(screen.queryByTestId("notification-bell"), "Notification bell must remain visible after email preference change");
+    // The page copy confirms in-app alerts are independent
+    assert.ok(
+      Array.from(document.querySelectorAll("p")).some(p =>
+        p.textContent?.includes("Existing in-app alerts are not controlled here"),
+      ),
+      "Component must state in-app alerts are independent",
+    );
   });
 });
